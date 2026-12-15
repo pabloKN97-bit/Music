@@ -1412,6 +1412,8 @@ class App(Gtk.Application):
         base = 0.9 if self.theme.get("bg_image") else 0.55
         for pic in self.bg_pictures():
             pic.set_opacity(base * op)
+        if self.focus_bg:
+            self.focus_bg.set_opacity(0.62 * op)
 
     def update_bg(self):
         """Fondo: la imagen elegida por el usuario o, si no hay, la portada de la canción desenfocada."""
@@ -1720,6 +1722,7 @@ class App(Gtk.Application):
     def update_focus_bg(self):
         if not self.focus_bg:
             return
+        self.focus_bg.set_opacity(0.62 * max(0.15, 1 - self.theme["transparency"] / 100))
         t = self.current()
         path = t.get("cover") if t else None
         self.focus_bg.set_paintable(None)

@@ -100,25 +100,33 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 .focus-screen {
   background-color: #09070c;
   background-image: linear-gradient(135deg, rgba($top_rgb,0.36), rgba($bot_rgb,0.58));
-  color: $text; font-family: 'Inter', 'Ubuntu', sans-serif;
+  color: $text; font-family: 'SF Pro Display', 'Inter', 'Cantarell', 'Ubuntu', sans-serif;
   box-shadow: inset 0 0 52px 7px rgba($accent_rgb,0.60), inset 0 0 120px rgba($accent_rgb,0.28);
 }
-.focus-bg { opacity: 0.62; }
+.focus-bg { opacity: 1; }
 .focus-shade { background-image: linear-gradient(180deg, rgba(0,0,0,0.28), rgba(0,0,0,0.56)); }
-.focus-content { min-width: 360px; }
-.focus-date { color: rgba($text_rgb,0.74); font-size: 13px; font-weight: 500; }
-.focus-clock { color: rgba($text_rgb,0.70); font-family: 'Instrument Serif', 'Playfair Display', serif;
-  font-size: 58px; font-weight: 400; margin-bottom: 8px; }
-.focus-cover { border-radius: 18px; background: rgba(255,255,255,0.10);
-  box-shadow: 0 22px 54px -12px rgba(0,0,0,0.72), 0 0 28px rgba($accent_rgb,0.22),
-              inset 0 1px 0 rgba(255,255,255,0.38); }
-.focus-player { min-width: 340px; padding: 12px 16px; border-radius: 16px;
-  background: rgba(15,15,20,0.42); border: 1px solid rgba(255,255,255,0.24);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 12px 36px rgba(0,0,0,0.24); }
-.focus-title { font-weight: 600; font-size: 14px; }
-.focus-artist { color: rgba($text_rgb,0.68); font-size: 12px; }
-.focus-player scale trough { min-height: 3px; }
-button.focus-play { min-width: 42px; min-height: 42px; }
+.focus-content { min-width: 380px; }
+.f-date { color: rgba($text_rgb,0.65); font-size: 19px; font-weight: 600; }
+.f-clock { color: rgba($text_rgb,0.40); font-size: 128px; font-weight: 800;
+  letter-spacing: -0.02em; text-shadow: 0 0 24px rgba($accent_rgb,0.16); margin-bottom: 4px; }
+.f-cover { border-radius: 20px; background: transparent; box-shadow: 0 22px 48px -16px rgba(0,0,0,0.60); }
+.f-mini { min-width: 380px; padding: 10px 14px; border-radius: 20px;
+  background: rgba($text_rgb,0.12); border: 1px solid rgba($text_rgb,0.18);
+  box-shadow: inset 0 1px 0 rgba($text_rgb,0.35), 0 12px 36px rgba(0,0,0,0.24); }
+.f-title { color: $text; font-weight: 700; font-size: 14px; }
+.f-artist { color: rgba($text_rgb,0.60); font-weight: 500; font-size: 12px; }
+.f-time { color: rgba($text_rgb,0.60); font-weight: 500; font-size: 11px; }
+.f-mini scale trough { background: rgba($text_rgb,0.25); min-height: 4px; border-radius: 999px; }
+.f-mini scale highlight { background: $text; border-radius: 999px; }
+.f-mini scale slider { min-width: 7px; min-height: 7px; opacity: 0.65; }
+.f-controls button.cbtn, .f-controls button.f-play {
+  background: transparent; background-image: none; color: $text; border: none; box-shadow: none;
+  border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0;
+}
+.f-controls button.cbtn:hover, .f-controls button.f-play:hover { background: rgba($text_rgb,0.12); }
+.f-controls button.f-play { min-width: 44px; min-height: 44px; }
+.f-controls button image { -gtk-icon-size: 22px; }
+.f-controls button.f-play image { -gtk-icon-size: 30px; }
 
 /* ---------- panel «Personalizar estilo» ---------- */
 window.style-panel { background: #1c1d20; color: #f6f8fb; font-family: 'Inter', 'Ubuntu', sans-serif; }
