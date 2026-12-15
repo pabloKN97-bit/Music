@@ -1,5 +1,5 @@
 """Interfaz GTK4 estilo Apple Music "glass": barra de título, barra lateral, lista y barra de reproducción.
-Incluye modo móvil, estilo personalizable, descarga de canciones y control desde la barra superior."""
+Incluye modo concentración, estilo personalizable, descarga de canciones y control desde la barra superior."""
 import os
 import random
 import subprocess
@@ -24,7 +24,7 @@ START, CENTER = Gtk.Align.START, Gtk.Align.CENTER
 TITLES = {"recent": "Recientes", "songs": "Canciones", "favs": "Favoritos", "news": "Novedades", "yt": "YouTube",
           "queue": "Cola"}
 QUEUE_REST_MAX = 200  # canciones «a continuación» que se listan en la vista Cola
-PHONE_W, PHONE_H, PHONE_COVER = 390, 780, 300
+FOCUS_COVER = 360
 COLOR_FIELDS = (("accent", "Color de acento"), ("bg_top", "Fondo (arriba)"),
                 ("bg_bottom", "Fondo (abajo)"), ("text", "Texto"))
 
@@ -72,10 +72,14 @@ class App(Gtk.Application):
         self._orig_queue = []    # la cola en su orden original, para volver a él al desactivar
         self._preload_token, self._prefetch_uri = None, None  # canción que se está precargando / siguiente ya en marcha
         self._img_cache, self._img_pool = {}, ThreadPoolExecutor(max_workers=3)  # miniaturas: caché y hilos acotados
-        # estilo, modo móvil, descargas y bandeja
+        # estilo, modo concentración, descargas y bandeja
         self.theme = settings.load()
-        self.css = self.phone = self.panel = self.p_bg = self._tray = None
-        self.mode = "desktop"
+        self.css = self.panel = self._tray = None
+        self.headerbar = self.desktop_content = self.focus_content = None
+        self.focus_bg = self.focus_cover = self.focus_title = self.focus_artist = None
+        self.focus_play = self.focus_scale = self.focus_date = self.focus_clock = self.focus_shuffle = None
+        self.focus_mode = False
+        self._focus_second = None
         self._syncing, self._save_id = False, 0
         self.dl_pending, self.dl_status, self._dl_lock = set(), "", threading.Lock()
         self.gst = Gst.ElementFactory.make("playbin", "player")
@@ -109,6 +113,10 @@ class App(Gtk.Application):
         self.win = Gtk.ApplicationWindow(application=self, title="MusicPlayer", default_width=1180, default_height=720)
         self.win.connect("close-request", self.on_close)
         self.build()
+        keys = Gtk.EventControllerKey.new()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key_pressed)
+        self.win.add_controller(keys)
         self.win.present()
         self.mpris = Mpris(self)
         GLib.timeout_add(500, self.tick)
@@ -129,14 +137,19 @@ class App(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
     def on_close(self, win):
+        if self.focus_mode:
+            return True
         if self._save_id:
-        GLib.source_remove(self._save_id)
-        self._save_id = 0
-        settings.save(self.theme)
-    self.gst.set_state(Gst.State.NULL)
-    downloader.stop_server()
-    subprocess.Popen(["pkill", "-f", "glassplayer"])
-    return True
+            GLib.source_remove(self._save_id)
+            self._save_id = 0
+            settings.save(self.theme)
+        if self.playing:
+            win.set_visible(False)
+            self.keep_alive(True)
+            self.background_hint()
+            return True
+        downloader.stop_server()
+        return False
 
     def keep_alive(self, on):
         """Mantiene (o suelta) la aplicación viva aunque no haya ninguna ventana visible."""
@@ -159,7 +172,7 @@ class App(Gtk.Application):
         self.send_notification("background", n)
 
     def cur_win(self):
-        return self.phone if self.mode == "mobile" and self.phone else self.win
+        return self.win
 
     def show_window(self):
         w = self.cur_win()
@@ -203,7 +216,7 @@ class App(Gtk.Application):
     def build(self):
         w = self.win
         w.add_css_class("glass")
-        hb = Gtk.HeaderBar()
+        hb = self.headerbar = Gtk.HeaderBar()
         hb.add_css_class("glass-bar")
         hb.pack_start(label("MusicPlayer", "brand"))
         self.search = Gtk.SearchEntry(placeholder_text="Buscar canciones en YouTube…")
@@ -219,7 +232,7 @@ class App(Gtk.Application):
         hb.set_title_widget(self.search)
         hb.pack_end(button("ibtn", self.add_files, icon="list-add-symbolic", tip="Añadir MP3"))
         hb.pack_end(button("ibtn", self.open_style, icon="applications-graphics-symbolic", tip="Personalizar estilo"))
-        hb.pack_end(button("ibtn", lambda: self.set_mode("mobile"), icon="phone-symbolic", tip="Modo móvil"))
+        hb.pack_end(button("ibtn", self.toggle_focus_mode, icon="view-fullscreen-symbolic", tip="Modo concentración"))
         hb.pack_end(button("ibtn", self.quit, icon="application-exit-symbolic",
                            tip="Salir (la X solo oculta la ventana mientras suena música)"))
         w.set_titlebar(hb)
@@ -231,6 +244,7 @@ class App(Gtk.Application):
         shell = Gtk.Box(orientation=V)
         shell.add_css_class("shell")
         ov.add_overlay(shell)
+        self.desktop_content = ov
         w.set_child(ov)
 
         mid = Gtk.Box(vexpand=True)
@@ -1060,7 +1074,9 @@ class App(Gtk.Application):
             self.set_view("yt")
 
     def focus_search(self):
-        if self.mode == "desktop" and self.win and self.win.get_visible():
+        if self.win and self.win.get_visible():
+            if self.focus_mode:
+                self.exit_focus_mode()
             self.search.grab_focus()
             self.goto_search()
 
@@ -1113,6 +1129,8 @@ class App(Gtk.Application):
             here = next((k for k, t in enumerate(orig) if cur and t["uri"] == cur["uri"]), None)
             if here is not None:
                 self.idx = here  # la siguiente es la que sigue a la actual en el orden original
+        if self.focus_shuffle:
+            (self.focus_shuffle.add_css_class if self.shuffle_on else self.focus_shuffle.remove_css_class)("on")
         self.render_main()
 
     def play_all(self):
@@ -1218,7 +1236,7 @@ class App(Gtk.Application):
             if self.current() is t:
                 self.set_pic(self.t_cover, path, 54)
                 self.update_bg()
-                self.update_phone()
+                self.update_focus_view()
 
     def _resolved(self, t, token, url):
         if token != self._token:
@@ -1307,7 +1325,7 @@ class App(Gtk.Application):
         path = t.get("cover") if t else None
         self.set_pic(self.t_cover, path, 54)
         self.update_bg()
-        self.update_phone()
+        self.update_focus_view()
         self.update_heart()
         if self.view == "queue" and self.sc:
             self._rendered_view = None
@@ -1322,20 +1340,19 @@ class App(Gtk.Application):
         en la vista de actividades y en Alt+Tab sin abrir la app."""
         t = self.current()
         text = (f"{t['title']} — {t['artist']}" if t.get("artist") else t["title"]) if t else "MusicPlayer"
-        for w in (self.win, self.phone):
-            if w:
-                w.set_title(text)
+        if self.win:
+            self.win.set_title(text)
 
     def set_subtitle(self, text):
         self.l_artist.set_label(text)
-        if self.phone:
-            self.p_artist.set_label(text)
+        if self.focus_artist:
+            self.focus_artist.set_label(text)
 
     def show_state(self):
         icon = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"
         self.btn_play.set_icon_name(icon)
-        if self.phone:
-            self.p_play.set_icon_name(icon)
+        if self.focus_play:
+            self.focus_play.set_icon_name(icon)
         if self.mpris:
             self.mpris.notify()
 
@@ -1358,7 +1375,20 @@ class App(Gtk.Application):
                 if ok and d > 0:
                     t["duration"] = d / Gst.SECOND
                     self.scale.set_range(0, t["duration"])
+                    if self.focus_scale:
+                        self.focus_scale.set_range(0, t["duration"])
                     self.l_dur.set_label(library.fmt(t["duration"]))
+        if self.focus_mode:
+            now = GLib.DateTime.new_now_local()
+            second = now.get_second()
+            if second != self._focus_second:
+                self._focus_second = second
+                self.focus_date.set_label(now.format("%a %d %b"))
+                self.focus_clock.set_label(now.format("%H:%M"))
+            if t:
+                ok, pos = self.gst.query_position(Gst.Format.TIME)
+                if ok:
+                    self.focus_scale.set_value(pos / Gst.SECOND)
         return True
 
     # ------------------------------------------------------------ tema: paleta, fondo y transparencia
@@ -1370,7 +1400,7 @@ class App(Gtk.Application):
             self.css.load_from_data(css.encode())
 
     def bg_pictures(self):
-        return [p for p in (self.bg, self.p_bg) if p is not None]
+        return [self.bg] if self.bg is not None else []
 
     def apply_opacity(self):
         """La transparencia afecta a fondos y capas (el texto se mantiene legible)."""
@@ -1404,6 +1434,7 @@ class App(Gtk.Application):
             else:
                 pic.set_keep_aspect_ratio(cover_fit)
         self.apply_opacity()
+        self.update_focus_bg()
 
     def theme_changed(self):
         self.apply_css()
@@ -1565,92 +1596,127 @@ class App(Gtk.Application):
         self.sync_panel()
         self.theme_changed()
 
-    # ------------------------------------------------------------ modo móvil
-    def set_mode(self, mode):
-        if mode == "mobile":
-            if not self.phone:
-                self.build_phone()
-            self.mode = "mobile"
-            self.win.set_visible(False)
-            self.phone.present()
+    # ------------------------------------------------------------ modo concentración
+    def toggle_focus_mode(self):
+        if self.focus_mode:
+            self.exit_focus_mode()
         else:
-            self.mode = "desktop"
-            if self.phone:
-                self.phone.set_visible(False)
-            self.win.present()
+            self.enter_focus_mode()
+
+    def enter_focus_mode(self):
+        if not self.focus_content:
+            self.build_focus_view()
         if self.panel and self.panel.get_visible():
-            self.panel.set_transient_for(self.cur_win())
+            self.panel.set_visible(False)
+        self.focus_mode = True
+        self._focus_second = None
+        self.win.set_titlebar(None)
+        self.win.set_child(self.focus_content)
+        self.update_focus_view()
+        self.win.fullscreen()
+        self.win.present()
 
-    def build_phone(self):
-        """Ventana con forma de teléfono: portada, título y Anterior / Pausa / Siguiente."""
-        w = Gtk.Window(application=self, title="MusicPlayer", decorated=False, resizable=False,
-                       default_width=PHONE_W, default_height=PHONE_H)
-        w.add_css_class("phone-win")
-        w.connect("close-request", self.on_close)
+    def exit_focus_mode(self):
+        if not self.focus_mode:
+            return
+        self.focus_mode = False
+        self.win.unfullscreen()
+        self.win.set_child(self.desktop_content)
+        self.win.set_titlebar(self.headerbar)
+        if self.panel and self.panel.get_visible():
+            self.panel.set_transient_for(self.win)
+        self.win.present()
+
+    def on_key_pressed(self, _controller, keyval, _keycode, _state):
+        if self.focus_mode and keyval == Gdk.KEY_Escape:
+            self.exit_focus_mode()
+            return True
+        return False
+
+    def build_focus_view(self):
         ov = Gtk.Overlay()
-        ov.add_css_class("phone")
-        ov.set_overflow(Gtk.Overflow.HIDDEN)  # recorta el fondo a las esquinas redondeadas del «teléfono»
-        self.p_bg = Gtk.Picture(opacity=0.55)
-        self.p_bg.set_keep_aspect_ratio(False)
-        ov.set_child(self.p_bg)
-        col = Gtk.Box(orientation=V, spacing=10, margin_top=12, margin_bottom=14, margin_start=20, margin_end=20)
-        ov.add_overlay(col)
+        ov.add_css_class("focus-screen")
+        ov.set_overflow(Gtk.Overflow.HIDDEN)
+        self.focus_bg = Gtk.Picture()
+        self.focus_bg.set_can_shrink(True)
+        if hasattr(self.focus_bg, "set_content_fit"):
+            self.focus_bg.set_content_fit(Gtk.ContentFit.COVER)
+        else:
+            self.focus_bg.set_keep_aspect_ratio(True)
+        self.focus_bg.add_css_class("focus-bg")
+        ov.set_child(self.focus_bg)
 
-        top = Gtk.CenterBox()
-        notch = Gtk.Box(valign=CENTER)
-        notch.add_css_class("notch")
-        top.set_center_widget(notch)
-        back = Gtk.Button()
-        back.add_css_class("back-desktop")
-        back.set_tooltip_text("Volver al modo escritorio")
-        bx = Gtk.Box(spacing=6)
-        bx.append(Gtk.Image(icon_name="computer-symbolic"))
-        bx.append(Gtk.Label(label="Escritorio"))
-        back.set_child(bx)
-        back.connect("clicked", lambda _b: self.set_mode("desktop"))
-        top.set_end_widget(back)
-        col.append(top)
+        shade = Gtk.Box(orientation=V, hexpand=True, vexpand=True)
+        shade.add_css_class("focus-shade")
+        ov.add_overlay(shade)
+        center = Gtk.Box(orientation=V, spacing=12, halign=CENTER, valign=CENTER,
+                         margin_top=36, margin_bottom=36, margin_start=24, margin_end=24)
+        center.add_css_class("focus-content")
+        shade.append(center)
+        self.focus_date = Gtk.Label(label="", halign=CENTER)
+        self.focus_date.add_css_class("focus-date")
+        self.focus_clock = Gtk.Label(label="00:00", halign=CENTER)
+        self.focus_clock.add_css_class("focus-clock")
+        center.append(self.focus_date)
+        center.append(self.focus_clock)
+        self.focus_cover = self.thumb(None, FOCUS_COVER)
+        self.focus_cover.set_halign(CENTER)
+        self.focus_cover.set_valign(CENTER)
+        self.focus_cover.add_css_class("focus-cover")
+        self.focus_cover.set_overflow(Gtk.Overflow.HIDDEN)
+        center.append(self.focus_cover)
 
-        col.append(Gtk.Box(vexpand=True))
-        self.p_cover = self.thumb(None, PHONE_COVER)
-        self.p_cover.set_halign(CENTER)
-        self.p_cover.add_css_class("p-cover")
-        self.p_cover.set_overflow(Gtk.Overflow.HIDDEN)
-        col.append(self.p_cover)
-        self.p_title = Gtk.Label(label="MusicPlayer", ellipsize=Pango.EllipsizeMode.END, max_width_chars=24, margin_top=10)
-        self.p_title.add_css_class("p-title")
-        self.p_artist = Gtk.Label(label="", ellipsize=Pango.EllipsizeMode.END, max_width_chars=30)
-        self.p_artist.add_css_class("p-artist")
-        col.append(self.p_title)
-        col.append(self.p_artist)
-        col.append(Gtk.Box(vexpand=True))
+        player = Gtk.Box(orientation=V, spacing=8, margin_top=8)
+        player.add_css_class("focus-player")
+        self.focus_title = Gtk.Label(label="MusicPlayer", xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.focus_title.add_css_class("focus-title")
+        self.focus_artist = Gtk.Label(label="Elige una canción", xalign=0,
+                                      ellipsize=Pango.EllipsizeMode.END)
+        self.focus_artist.add_css_class("focus-artist")
+        player.append(self.focus_title)
+        player.append(self.focus_artist)
+        self.focus_scale = Gtk.Scale.new_with_range(H, 0, 100, 1)
+        self.focus_scale.set_draw_value(False)
+        self.focus_scale.connect("change-value", self.on_seek)
+        player.append(self.focus_scale)
+        controls = Gtk.Box(spacing=14, halign=CENTER)
+        self.focus_shuffle = button("cbtn", self.toggle_shuffle, icon="media-playlist-shuffle-symbolic",
+                                    tip="Aleatorio")
+        controls.append(self.focus_shuffle)
+        controls.append(button("cbtn", self.go_prev, icon="media-skip-backward-symbolic", tip="Anterior"))
+        self.focus_play = button("play focus-play", self.toggle, icon="media-playback-start-symbolic",
+                                 tip="Reproducir / Pausa")
+        controls.append(self.focus_play)
+        controls.append(button("cbtn", self.go_next, icon="media-skip-forward-symbolic", tip="Siguiente"))
+        player.append(controls)
+        center.append(player)
+        self.focus_content = ov
+        self.update_focus_view()
 
-        ctr = Gtk.Box(spacing=22, halign=CENTER)
-        ctr.append(button("cbtn p-ctl", self.go_prev, icon="media-skip-backward-symbolic", tip="Anterior"))
-        self.p_play = button("play p-play", self.toggle, icon="media-playback-start-symbolic", tip="Reproducir / Pausa")
-        ctr.append(self.p_play)
-        ctr.append(button("cbtn p-ctl", self.go_next, icon="media-skip-forward-symbolic", tip="Siguiente"))
-        col.append(ctr)
-        col.append(Gtk.Box(vexpand=True))
-        home = Gtk.Box(halign=CENTER)
-        home.add_css_class("home-bar")
-        col.append(home)
-
-        handle = Gtk.WindowHandle()  # arrastrar la ventana desde cualquier zona libre
-        handle.set_child(ov)
-        w.set_child(handle)
-        self.phone = w
-        self.update_bg()
-        self.update_phone()
-        self.show_state()
-
-    def update_phone(self):
-        if not self.phone:
+    def update_focus_bg(self):
+        if not self.focus_bg:
             return
         t = self.current()
-        self.p_title.set_label(t["title"] if t else "MusicPlayer")
-        self.p_artist.set_label(t["artist"] if t else "Elige una canción")
-        self.set_pic(self.p_cover, t.get("cover") if t else None, PHONE_COVER)
+        path = t.get("cover") if t else None
+        self.focus_bg.set_paintable(None)
+        if path and os.path.exists(path):
+            try:
+                blurred = library.blur(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 900, 900, True))
+                self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(blurred))
+            except Exception:
+                pass
+
+    def update_focus_view(self):
+        if not self.focus_content:
+            return
+        t = self.current()
+        self.focus_title.set_label(t["title"] if t else "MusicPlayer")
+        self.focus_artist.set_label(t["artist"] if t else "Elige una canción")
+        self.set_pic(self.focus_cover, t.get("cover") if t else None, FOCUS_COVER)
+        self.update_focus_bg()
+        if t:
+            self.focus_scale.set_range(0, max(1, t["duration"]))
+        self.focus_shuffle.add_css_class("on") if self.shuffle_on else self.focus_shuffle.remove_css_class("on")
 
     # ------------------------------------------------------------ descargas (convertidor.py)
     def dl_state(self, t):

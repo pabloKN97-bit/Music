@@ -25,8 +25,8 @@ Botón **paleta** de la barra superior. Los cambios se ven al instante y se guar
 - **Transparencia** (0–85 %): con 0 % la ventana se ve igual que siempre; al subirla se ve lo que hay detrás (otras ventanas, escritorio) a través del fondo y las capas. Nunca llega al 100 %: queda siempre un mínimo del 15 % de fondo, y se añade un tinte oscuro y un filo claro suaves para que el texto siga legible. El texto no se vuelve transparente. Necesita un escritorio con composición (GNOME y KDE lo traen de serie, también en Ubuntu).
 - **Restablecer** devuelve el estilo original.
 
-## Modo móvil
-Botón **teléfono** de la barra superior: la app pasa a una ventana con forma de móvil (portada, título, Anterior, Pausa/Reproducir y Siguiente). Se mueve arrastrando cualquier zona libre; el botón **Escritorio** (esquina superior derecha) vuelve al modo escritorio. La música no se interrumpe al cambiar de modo.
+## Modo concentración
+Pulsa el botón **Modo concentración** de la barra superior para mostrar una pantalla completa en la misma ventana, con la portada actual desenfocada de fondo, reloj, portada y controles. Pulsa **Escape** para volver a la ventana normal. En este modo se usa el fondo de la portada; al salir vuelve el fondo personalizado, si configuraste uno. La música no se interrumpe al cambiar de modo.
 
 ## Descargar canciones
 Las canciones de YouTube tienen un botón **⬇** en su fila (y en la barra inferior si suena una); la cabecera tiene **Descargar** para toda la lista que estés viendo.

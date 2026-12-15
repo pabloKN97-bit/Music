@@ -96,26 +96,29 @@ popover > contents {
 button.menu-item { background: transparent; background-image: none; border: none; box-shadow: none; color: $text; border-radius: 8px; padding: 8px 10px; font-weight: 500; }
 button.menu-item:hover { background: rgba(255,255,255,0.08); }
 
-/* ---------- modo móvil: ventana con forma de teléfono ---------- */
-window.phone-win { background: transparent; background-image: none; box-shadow: none; }
-.phone {
-  background-image: linear-gradient(180deg, rgba($top_rgb,$op) 0%, rgba($bot_rgb,$op) 100%);
-  border: 7px solid #050506; border-radius: 44px; color: $text;
-  font-family: 'Inter', 'Ubuntu', sans-serif;
+/* ---------- modo concentración ---------- */
+.focus-screen {
+  background-color: #09070c;
+  background-image: linear-gradient(135deg, rgba($top_rgb,0.36), rgba($bot_rgb,0.58));
+  color: $text; font-family: 'Inter', 'Ubuntu', sans-serif;
+  box-shadow: inset 0 0 52px 7px rgba($accent_rgb,0.60), inset 0 0 120px rgba($accent_rgb,0.28);
 }
-.phone .notch { background: #050506; border-radius: 999px; min-width: 88px; min-height: 22px; }
-.phone .p-cover { border-radius: 22px; background: rgba(255,255,255,0.12);
-  box-shadow: 0 18px 40px -12px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.4); }
-.phone .p-title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-.phone .p-artist { font-size: 14px; color: rgba($text_rgb,0.60); }
-.phone .home-bar { background: rgba($text_rgb,0.55); border-radius: 999px; min-width: 120px; min-height: 5px; }
-.phone button.p-ctl { min-width: 52px; min-height: 52px; }
-.phone button.p-play { min-width: 68px; min-height: 68px; }
-button.back-desktop {
-  background: rgba(0,0,0,0.30); background-image: none; color: $text; border: 1px solid rgba(255,255,255,0.20);
-  border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 600; box-shadow: none;
-}
-button.back-desktop:hover { background: rgba(0,0,0,0.45); }
+.focus-bg { opacity: 0.62; }
+.focus-shade { background-image: linear-gradient(180deg, rgba(0,0,0,0.28), rgba(0,0,0,0.56)); }
+.focus-content { min-width: 360px; }
+.focus-date { color: rgba($text_rgb,0.74); font-size: 13px; font-weight: 500; }
+.focus-clock { color: rgba($text_rgb,0.70); font-family: 'Instrument Serif', 'Playfair Display', serif;
+  font-size: 58px; font-weight: 400; margin-bottom: 8px; }
+.focus-cover { border-radius: 18px; background: rgba(255,255,255,0.10);
+  box-shadow: 0 22px 54px -12px rgba(0,0,0,0.72), 0 0 28px rgba($accent_rgb,0.22),
+              inset 0 1px 0 rgba(255,255,255,0.38); }
+.focus-player { min-width: 340px; padding: 12px 16px; border-radius: 16px;
+  background: rgba(15,15,20,0.42); border: 1px solid rgba(255,255,255,0.24);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), 0 12px 36px rgba(0,0,0,0.24); }
+.focus-title { font-weight: 600; font-size: 14px; }
+.focus-artist { color: rgba($text_rgb,0.68); font-size: 12px; }
+.focus-player scale trough { min-height: 3px; }
+button.focus-play { min-width: 42px; min-height: 42px; }
 
 /* ---------- panel «Personalizar estilo» ---------- */
 window.style-panel { background: #1c1d20; color: #f6f8fb; font-family: 'Inter', 'Ubuntu', sans-serif; }
