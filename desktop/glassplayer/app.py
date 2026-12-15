@@ -129,14 +129,14 @@ class App(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
     def on_close(self, win):
-        if self._save_id:
-        GLib.source_remove(self._save_id)
-        self._save_id = 0
-        settings.save(self.theme)
-    self.gst.set_state(Gst.State.NULL)
-    downloader.stop_server()
-    subprocess.Popen(["pkill", "-f", "glassplayer"])
-    return True
+        """Oculta la ventana mientras suena; si está en pausa, cierra la aplicación."""
+        if self.playing:
+            self.keep_alive(True)  # GTK puede terminar la app al quedar sin ventanas visibles
+            win.set_visible(False)
+            self.background_hint()
+            return True
+        self.quit()  # cerrar cualquiera de las ventanas cierra toda la aplicación
+        return False
 
     def keep_alive(self, on):
         """Mantiene (o suelta) la aplicación viva aunque no haya ninguna ventana visible."""
