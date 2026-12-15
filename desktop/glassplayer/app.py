@@ -24,7 +24,7 @@ START, CENTER = Gtk.Align.START, Gtk.Align.CENTER
 TITLES = {"recent": "Recientes", "songs": "Canciones", "favs": "Favoritos", "news": "Novedades", "yt": "YouTube",
           "queue": "Cola"}
 QUEUE_REST_MAX = 200  # canciones «a continuación» que se listan en la vista Cola
-FOCUS_COVER = 360
+FOCUS_COVER = 320
 COLOR_FIELDS = (("accent", "Color de acento"), ("bg_top", "Fondo (arriba)"),
                 ("bg_bottom", "Fondo (abajo)"), ("text", "Texto"))
 
@@ -78,6 +78,7 @@ class App(Gtk.Application):
         self.headerbar = self.desktop_content = self.focus_content = None
         self.focus_bg = self.focus_cover = self.focus_title = self.focus_artist = None
         self.focus_play = self.focus_scale = self.focus_date = self.focus_clock = self.focus_shuffle = None
+        self.focus_pos = self.focus_remain = self.focus_queue_button = self.focus_queue_popover = None
         self.focus_mode = False
         self._focus_second = None
         self._syncing, self._save_id = False, 0
@@ -1388,7 +1389,10 @@ class App(Gtk.Application):
             if t:
                 ok, pos = self.gst.query_position(Gst.Format.TIME)
                 if ok:
-                    self.focus_scale.set_value(pos / Gst.SECOND)
+                    pos_s = pos / Gst.SECOND
+                    self.focus_scale.set_value(pos_s)
+                    self.focus_pos.set_label(library.fmt(pos_s))
+                    self.focus_remain.set_label("-" + library.fmt(max(0, t["duration"] - pos_s)))
         return True
 
     # ------------------------------------------------------------ tema: paleta, fondo y transparencia
@@ -1654,40 +1658,60 @@ class App(Gtk.Application):
         center.add_css_class("focus-content")
         shade.append(center)
         self.focus_date = Gtk.Label(label="", halign=CENTER)
-        self.focus_date.add_css_class("focus-date")
+        self.focus_date.add_css_class("f-date")
         self.focus_clock = Gtk.Label(label="00:00", halign=CENTER)
-        self.focus_clock.add_css_class("focus-clock")
+        self.focus_clock.add_css_class("f-clock")
         center.append(self.focus_date)
         center.append(self.focus_clock)
         self.focus_cover = self.thumb(None, FOCUS_COVER)
         self.focus_cover.set_halign(CENTER)
         self.focus_cover.set_valign(CENTER)
-        self.focus_cover.add_css_class("focus-cover")
+        self.focus_cover.remove_css_class("cv")
+        self.focus_cover.add_css_class("f-cover")
         self.focus_cover.set_overflow(Gtk.Overflow.HIDDEN)
         center.append(self.focus_cover)
 
-        player = Gtk.Box(orientation=V, spacing=8, margin_top=8)
-        player.add_css_class("focus-player")
+        player = Gtk.Box(orientation=V, spacing=4, margin_top=8)
+        player.add_css_class("f-mini")
         self.focus_title = Gtk.Label(label="MusicPlayer", xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.focus_title.add_css_class("focus-title")
+        self.focus_title.add_css_class("f-title")
         self.focus_artist = Gtk.Label(label="Elige una canción", xalign=0,
                                       ellipsize=Pango.EllipsizeMode.END)
-        self.focus_artist.add_css_class("focus-artist")
+        self.focus_artist.add_css_class("f-artist")
         player.append(self.focus_title)
         player.append(self.focus_artist)
         self.focus_scale = Gtk.Scale.new_with_range(H, 0, 100, 1)
         self.focus_scale.set_draw_value(False)
         self.focus_scale.connect("change-value", self.on_seek)
         player.append(self.focus_scale)
-        controls = Gtk.Box(spacing=14, halign=CENTER)
+        times = Gtk.Box(hexpand=True)
+        self.focus_pos = Gtk.Label(label="0:00", xalign=0)
+        self.focus_remain = Gtk.Label(label="-0:00", xalign=1, hexpand=True)
+        self.focus_pos.add_css_class("f-time")
+        self.focus_remain.add_css_class("f-time")
+        times.append(self.focus_pos)
+        times.append(self.focus_remain)
+        player.append(times)
+        controls = Gtk.Box(spacing=20, halign=CENTER)
+        controls.add_css_class("f-controls")
         self.focus_shuffle = button("cbtn", self.toggle_shuffle, icon="media-playlist-shuffle-symbolic",
                                     tip="Aleatorio")
         controls.append(self.focus_shuffle)
         controls.append(button("cbtn", self.go_prev, icon="media-skip-backward-symbolic", tip="Anterior"))
-        self.focus_play = button("play focus-play", self.toggle, icon="media-playback-start-symbolic",
+        self.focus_play = button("cbtn f-play", self.toggle, icon="media-playback-start-symbolic",
                                  tip="Reproducir / Pausa")
         controls.append(self.focus_play)
         controls.append(button("cbtn", self.go_next, icon="media-skip-forward-symbolic", tip="Siguiente"))
+        self.focus_queue_button = Gtk.MenuButton(icon_name="view-list-ordered-symbolic")
+        self.focus_queue_button.add_css_class("cbtn")
+        self.focus_queue_button.set_tooltip_text("Cola de reproducción")
+        self.focus_queue_popover = Gtk.Popover()
+        self.focus_queue_popover.set_child(Gtk.Box(orientation=V, spacing=6,
+                                                   margin_top=10, margin_bottom=10,
+                                                   margin_start=12, margin_end=12))
+        self.focus_queue_button.set_popover(self.focus_queue_popover)
+        self.focus_queue_popover.connect("show", lambda *_: self.populate_focus_queue())
+        controls.append(self.focus_queue_button)
         player.append(controls)
         center.append(player)
         self.focus_content = ov
@@ -1716,7 +1740,30 @@ class App(Gtk.Application):
         self.update_focus_bg()
         if t:
             self.focus_scale.set_range(0, max(1, t["duration"]))
+        else:
+            self.focus_scale.set_range(0, 1)
+            self.focus_scale.set_value(0)
+        self.focus_pos.set_label("0:00")
+        self.focus_remain.set_label("-" + library.fmt(t["duration"]) if t else "-0:00")
         self.focus_shuffle.add_css_class("on") if self.shuffle_on else self.focus_shuffle.remove_css_class("on")
+
+    def populate_focus_queue(self):
+        box = self.focus_queue_popover.get_child()
+        child = box.get_first_child()
+        while child:
+            following = child.get_next_sibling()
+            box.remove(child)
+            child = following
+        box.append(Gtk.Label(label="Cola de reproducción", xalign=0))
+        t = self.current()
+        if t:
+            box.append(Gtk.Label(label=f"Sonando: {t['title']}", xalign=0))
+        upcoming = self.up_next + (self.queue[self.idx + 1:] if self.queue else [])
+        if not upcoming:
+            box.append(Gtk.Label(label="No hay canciones en cola", xalign=0))
+        for track in upcoming[:8]:
+            box.append(Gtk.Label(label=track["title"], xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                                 max_width_chars=32))
 
     # ------------------------------------------------------------ descargas (convertidor.py)
     def dl_state(self, t):
