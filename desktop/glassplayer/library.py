@@ -99,6 +99,22 @@ def blur(pb):
     return small.scale_simple(256, 256, GdkPixbuf.InterpType.BILINEAR)
 
 
+def square(pb):
+    """Recorte cuadrado centrado (las miniaturas de vídeo son apaisadas)."""
+    side = min(pb.get_width(), pb.get_height())
+    return pb.new_subpixbuf((pb.get_width() - side) // 2, (pb.get_height() - side) // 2, side, side)
+
+
+def backdrop(pb):
+    """Fondo del modo concentración: desenfoque suave que conserva los colores de la portada."""
+    img = square(pb).scale_simple(12, 12, GdkPixbuf.InterpType.HYPER)
+    img.saturate_and_pixelate(img, 1.5, False)
+    # duplicar paso a paso evita los cuadros que deja un único reescalado grande
+    for size in (24, 48, 96, 192, 384, 768):
+        img = img.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+    return img
+
+
 def read_track(path):
     t = {"uri": Gio.File.new_for_path(path).get_uri(),
          "title": os.path.splitext(os.path.basename(path))[0],
@@ -159,3 +175,4 @@ def drop_cover(path, tracks):
             os.remove(path)
         except OSError:
             pass
+        
