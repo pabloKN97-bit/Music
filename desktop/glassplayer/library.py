@@ -118,7 +118,7 @@ def backdrop(pb):
 
 def edge_colors(pb):
     """Dos colores vivos y distintos de la portada, como tuplas «r,g,b», para los bordes."""
-    small = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR)
+    small = square(pb).scale_simple(64, 84, GdkPixbuf.InterpType.BILINEAR)
     data, step, row = small.get_pixels(), small.get_n_channels(), small.get_rowstride()
     hues = {}  # tono -> [peso, r, g, b]
     for y in range(32):
@@ -198,4 +198,3 @@ def drop_cover(path, tracks):
             os.remove(path)
         except OSError:
             pass
-        

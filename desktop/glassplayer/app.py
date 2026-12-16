@@ -7,18 +7,18 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
- 
+
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
- 
+
 from . import audiocache, downloader, library, news, settings, youtube
 from .mpris import Mpris
 from .style import build_css
- 
+
 V, H = Gtk.Orientation.VERTICAL, Gtk.Orientation.HORIZONTAL
 START, CENTER = Gtk.Align.START, Gtk.Align.CENTER
 TITLES = {"recent": "Recientes", "songs": "Canciones", "favs": "Favoritos", "news": "Novedades", "yt": "YouTube",
@@ -27,15 +27,15 @@ QUEUE_REST_MAX = 200  # canciones «a continuación» que se listan en la vista 
 FOCUS_COVER = 320
 COLOR_FIELDS = (("accent", "Color de acento"), ("bg_top", "Fondo (arriba)"),
                 ("bg_bottom", "Fondo (abajo)"), ("text", "Texto"))
- 
- 
+
+
 def label(text="", css=None, **kw):
     l = Gtk.Label(label=text, xalign=0, ellipsize=Pango.EllipsizeMode.END, **kw)
     if css:
         l.add_css_class(css)
     return l
- 
- 
+
+
 def button(css, cb, icon=None, text=None, tip=None):
     b = Gtk.Button(icon_name=icon) if icon else Gtk.Button(label=text)
     for c in css.split():
@@ -44,8 +44,8 @@ def button(css, cb, icon=None, text=None, tip=None):
         b.set_tooltip_text(tip)
     b.connect("clicked", lambda _b: cb())
     return b
- 
- 
+
+
 class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="com.pablo.glassplayer")
@@ -81,6 +81,7 @@ class App(Gtk.Application):
         self.focus_pos = self.focus_remain = self.focus_queue_button = self.focus_queue_popover = None
         self.focus_mode = False
         self._focus_second = None
+        self._edge_css = None
         self._syncing, self._save_id = False, 0
         self.dl_pending, self.dl_status, self._dl_lock = set(), "", threading.Lock()
         self.gst = Gst.ElementFactory.make("playbin", "player")
@@ -90,7 +91,7 @@ class App(Gtk.Application):
         bus.connect("message::error", self.on_gst_error)
         bus.connect("message::buffering", self.on_buffering)
         self.gst.set_property("buffer-duration", 20 * Gst.SECOND)  # hasta 20 s de audio por adelantado
- 
+
     # ------------------------------------------------------------ ciclo de vida
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -106,7 +107,7 @@ class App(Gtk.Application):
             self.add_action(act)
         self.set_accels_for_action("app.quit", ["<Primary>q"])  # Ctrl+Q = salir del todo
         self.set_accels_for_action("app.search", ["<Primary>f"])  # Ctrl+F = ir al buscador
- 
+
     def do_activate(self):
         if self.win:
             self.show_window()
@@ -125,7 +126,7 @@ class App(Gtk.Application):
         self.render_main()
         self.show_track()
         self.start_tray()
- 
+
     def do_shutdown(self):
         self.gst.set_state(Gst.State.NULL)
         if self._save_id:
@@ -136,7 +137,7 @@ class App(Gtk.Application):
             self._tray.terminate()
         downloader.stop_server()
         Gtk.Application.do_shutdown(self)
- 
+
     def on_close(self, win):
         """El botón de cerrar sale de la app del todo: no se queda en segundo plano."""
         if self._save_id:
@@ -151,7 +152,7 @@ class App(Gtk.Application):
         subprocess.run(["pkill", "-f", "glassplayer"], check=False)
         self.quit()  # por si pkill no está instalado
         return False
- 
+
     def keep_alive(self, on):
         """Mantiene (o suelta) la aplicación viva aunque no haya ninguna ventana visible."""
         if on and not self._held:
@@ -160,7 +161,7 @@ class App(Gtk.Application):
         elif not on and self._held:
             self.release()
             self._held = False
- 
+
     def background_hint(self):
         """Aviso (una vez por sesión) de que la música sigue sonando y cómo volver o salir."""
         if self._bg_hint:
@@ -171,16 +172,16 @@ class App(Gtk.Application):
                    "y ábrela desde ahí; «Salir» detiene la música.")
         n.set_priority(Gio.NotificationPriority.LOW)
         self.send_notification("background", n)
- 
+
     def cur_win(self):
         return self.win
- 
+
     def show_window(self):
         w = self.cur_win()
         w.set_visible(True)
         w.present()
         self.keep_alive(False)  # con la ventana visible ya no hace falta el «hold» explícito
- 
+
     def start_tray(self):
         """Lanza el icono de la barra superior (proceso aparte, ver tray.py)."""
         if os.environ.get("GLASSPLAYER_NO_TRAY"):
@@ -193,26 +194,26 @@ class App(Gtk.Application):
                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         except OSError as e:
             print("GlassPlayer: no se pudo iniciar el icono de la barra superior:", e)
- 
+
     def on_buffering(self, _bus, msg):
         """Si llega menos audio del que se consume, pausa hasta rellenar el búfer (en vez de entrecortarse)."""
         pct = msg.parse_buffering()
         self._buffering = pct < 100
         if self.playing:
             self.gst.set_state(Gst.State.PAUSED if pct < 100 else Gst.State.PLAYING)
- 
+
     def wait_playback_idle(self):
         """Hilo en segundo plano: espera (máx. 90 s) a que la canción que se pulsó esté cargada y sonando:
         primero la canción, después el resto."""
         end = time.monotonic() + 90
         while (self._buffering or self._preload_token is not None) and time.monotonic() < end:
             time.sleep(0.5)
- 
+
     def on_gst_error(self, _bus, msg):
         print("GStreamer:", msg.parse_error()[0])
         self.playing = False
         self.show_state()
- 
+
     # ------------------------------------------------------------ construcción de la interfaz
     def build(self):
         w = self.win
@@ -237,7 +238,7 @@ class App(Gtk.Application):
         hb.pack_end(button("ibtn", self.quit, icon="application-exit-symbolic",
                            tip="Salir (la X solo oculta la ventana mientras suena música)"))
         w.set_titlebar(hb)
- 
+
         ov = Gtk.Overlay()
         self.bg = Gtk.Picture(opacity=0.55)
         self.bg.set_keep_aspect_ratio(False)
@@ -247,7 +248,7 @@ class App(Gtk.Application):
         ov.add_overlay(shell)
         self.desktop_content = ov
         w.set_child(ov)
- 
+
         mid = Gtk.Box(vexpand=True)
         self.side_box = Gtk.Box(orientation=V, spacing=2, width_request=260)
         self.side_box.add_css_class("side")
@@ -256,7 +257,7 @@ class App(Gtk.Application):
         main.add_css_class("main")
         mid.append(main)
         shell.append(mid)
- 
+
         head = Gtk.Box(spacing=12)
         titles = Gtk.Box(orientation=V, hexpand=True, valign=CENTER)
         self.l_crumb, self.l_page = label("", "crumb"), label("", "page-title")
@@ -300,7 +301,7 @@ class App(Gtk.Application):
         for x in (head, self.l_status, self.stack):
             main.append(x)
         shell.append(self.build_transport())
- 
+
     def build_transport(self):
         t = Gtk.Box(spacing=18)
         t.add_css_class("transport")
@@ -320,7 +321,7 @@ class App(Gtk.Application):
         self.t_dl.connect("clicked", lambda _b: self.current() and self.download_tracks([self.current()]))
         for x in (self.t_cover, info, self.t_heart, self.t_dl):
             left.append(x)
- 
+
         center = Gtk.Box(orientation=V, spacing=4, hexpand=True, valign=CENTER)
         ctr = Gtk.Box(spacing=14, halign=CENTER)
         ctr.append(button("cbtn", self.go_prev, icon="media-skip-backward-symbolic"))
@@ -337,7 +338,7 @@ class App(Gtk.Application):
             scrub.append(x)
         center.append(ctr)
         center.append(scrub)
- 
+
         right = Gtk.Box(spacing=8, width_request=240, halign=Gtk.Align.END, valign=CENTER)
         vol = Gtk.Scale.new_with_range(H, 0, 1, 0.05)
         vol.set_value(1.0)
@@ -352,7 +353,7 @@ class App(Gtk.Application):
         for x in (left, center, right):
             t.append(x)
         return t
- 
+
     # ------------------------------------------------------------ utilidades de imagen
     def set_pic(self, pic, path, size):
         pic.set_paintable(None)
@@ -362,7 +363,7 @@ class App(Gtk.Application):
                     GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size * 2, size * 2, True)))
             except Exception:
                 pass
- 
+
     def thumb(self, path, size):
         p = Gtk.Picture(halign=START, valign=CENTER)
         p.set_can_shrink(True)
@@ -370,7 +371,7 @@ class App(Gtk.Application):
         p.add_css_class("cv")
         self.set_pic(p, path, size)
         return p
- 
+
     def async_thumb(self, pic, url):
         def work():
             d = self._img_cache.get(url)
@@ -381,7 +382,7 @@ class App(Gtk.Application):
             if d:
                 GLib.idle_add(self._set_tex, pic, d)
         self._img_pool.submit(work)
- 
+
     def _set_tex(self, pic, data):
         try:
             ld = GdkPixbuf.PixbufLoader()
@@ -390,12 +391,12 @@ class App(Gtk.Application):
             pic.set_paintable(Gdk.Texture.new_for_pixbuf(ld.get_pixbuf()))
         except Exception:
             pass
- 
+
     @staticmethod
     def clear(box):
         while (c := box.get_first_child()):
             box.remove(c)
- 
+
     # ------------------------------------------------------------ barra lateral y vistas
     def nav_item(self, key, icon, text):
         b = Gtk.Button()
@@ -408,7 +409,7 @@ class App(Gtk.Application):
             b.add_css_class("on")
         b.connect("clicked", lambda _b: self.set_view(key))
         return b
- 
+
     def render_sidebar(self):
         self.clear(self.side_box)
         sb = self.side_box
@@ -429,7 +430,7 @@ class App(Gtk.Application):
         self.new_pl.add_css_class("new-list")
         self.new_pl.connect("activate", lambda e: self.create_playlist(e.get_text()))
         sb.append(self.new_pl)
- 
+
     def set_view(self, key):
         self.view = key
         if key == "recent":  # al entrar se toma el orden actual de «Recientes»
@@ -440,7 +441,7 @@ class App(Gtk.Application):
             self.load_genres()
         elif key.startswith("news:"):
             self.load_chart(key[5:])
- 
+
     def view_tracks(self):
         if self.view == "recent":
             by = {t["uri"]: t for t in self.lib["recent"]}
@@ -458,7 +459,7 @@ class App(Gtk.Application):
             return [it[1] for it in self.queue_items() if it[0] == "track"]
         by = {t["uri"]: t for t in self.lib["tracks"]}
         return [by[u] for u in self.lib["playlists"].get(self.view[3:], []) if u in by]
- 
+
     def render_main(self):
         in_genre = self.view.startswith("news:")
         self.btn_back.set_visible(in_genre)
@@ -511,13 +512,13 @@ class App(Gtk.Application):
                 self.lst.append(self.make_row(t, i, bool(cur) and cur["uri"] == t["uri"]))
         self._scroll_target = (keep, GLib.get_monotonic_time() + 400_000)
         self.on_scroll_range(self.sc.get_vadjustment())
- 
+
     def on_scroll_range(self, adj):
         """Tras reconstruir la lista GTK recalcula su tamaño; entonces se restaura la posición."""
         tgt = self._scroll_target
         if tgt and GLib.get_monotonic_time() < tgt[1]:
             adj.set_value(min(tgt[0], max(0, adj.get_upper() - adj.get_page_size())))
- 
+
     def refresh_playing(self):
         """Marca la fila que suena sin reconstruir la lista (así no se pierde la posición del scroll)."""
         cur = self.current()
@@ -528,7 +529,7 @@ class App(Gtk.Application):
             else:
                 r["row"].remove_css_class("playing")
             r["num"].set_label("▶" if on else str(r["i"] + 1))
- 
+
     def status_text(self):
         if self.dl_status:
             return self.dl_status
@@ -544,10 +545,10 @@ class App(Gtk.Application):
         if self.view == "queue":
             return "" if tr else "La cola está vacía: en ⋯ de cualquier canción elige «Añadir a la cola»"
         return "" if tr else "Aún no hay canciones aquí"
- 
+
     def refresh_status(self):
         self.l_status.set_label(self.status_text())
- 
+
     def make_row(self, t, i, playing, qctx=None):
         row = Gtk.Box(spacing=12)
         row.add_css_class("row-item")
@@ -575,14 +576,14 @@ class App(Gtk.Application):
         for x in cells:
             row.append(x)
         return row
- 
+
     def dl_button(self, t):
         b = Gtk.Button()
         b.add_css_class("ibtn")
         self.style_dl_button(b, self.dl_state(t))
         b.connect("clicked", lambda _b: self.download_tracks([t]))
         return b
- 
+
     @staticmethod
     def style_dl_button(b, state):
         icon, tip = {
@@ -594,13 +595,13 @@ class App(Gtk.Application):
         b.set_tooltip_text(tip)
         b.set_sensitive(state == "todo")
         b.set_visible(state is not None)
- 
+
     def row_menu(self, t, qctx=None):
         mb = Gtk.MenuButton(icon_name="view-more-symbolic")
         mb.add_css_class("ibtn")
         pop = Gtk.Popover()
         box = Gtk.Box(orientation=V, spacing=2)
- 
+
         def item(text, cb):
             b = Gtk.Button(label=text)
             b.add_css_class("menu-item")
@@ -625,7 +626,7 @@ class App(Gtk.Application):
         pop.set_child(box)
         mb.set_popover(pop)
         return mb
- 
+
     # ------------------------------------------------------------ cola de reproducción
     def queue_items(self):
         """Contenido de la vista Cola: [('head', texto) | ('track', pista, contexto)], contexto = 'now' | ('q', k) | ('c', i)."""
@@ -640,7 +641,7 @@ class App(Gtk.Application):
             items.append(("head", "A CONTINUACIÓN"))
             items += [("track", t, ("c", i)) for i, t in rest]
         return items
- 
+
     def build_queue_rows(self):
         n = 0
         for it in self.queue_items():
@@ -655,7 +656,7 @@ class App(Gtk.Application):
             n = 1 if ctx == "now" else (ctx[1] + 1 if ctx[0] == "q" else ctx[1] + 1)
             self.lst.append(self.make_row(t, n - 1, ctx == "now", ctx))
             self._qrows.append(it)
- 
+
     def on_row_activated(self, _lst, row):
         i = row.get_index()
         if self.view != "queue":
@@ -671,7 +672,7 @@ class App(Gtk.Application):
             self._play(t)
         else:
             self.play_index(ctx[1])
- 
+
     def queue_add(self, t, front=False):
         """«Añadir a la cola» (al final) o «Reproducir a continuación» (el primero)."""
         if not self.current():  # nada sonando: se empieza por esta canción
@@ -680,17 +681,17 @@ class App(Gtk.Application):
         self.up_next.insert(0 if front else len(self.up_next), dict(t))
         self.flash(f"«{t['title']}» " + ("sonará a continuación" if front else "añadida a la cola"))
         self.queue_changed()
- 
+
     def queue_remove(self, k, refresh=True):
         if 0 <= k < len(self.up_next):
             del self.up_next[k]
         if refresh:
             self.queue_changed()
- 
+
     def clear_queue(self):
         self.up_next.clear()
         self.queue_changed()
- 
+
     def queue_changed(self):
         self.l_qcount.set_label(str(len(self.up_next)) if self.up_next else "")
         if self.view == "queue":
@@ -698,12 +699,12 @@ class App(Gtk.Application):
             self.render_main()
         else:
             self.render_main()  # misma vista: conserva la posición del scroll
- 
+
     def flash(self, text, secs=3):
         """Mensaje breve en la línea de estado."""
         self.set_dl_status(text)
         GLib.timeout_add_seconds(secs, self._dl_clear, text)
- 
+
     # ------------------------------------------------------------ biblioteca, listas y favoritos
     def commit(self, sidebar=False):
         library.save(self.lib)
@@ -712,18 +713,18 @@ class App(Gtk.Application):
         self.render_main()
         self.update_heart()
         self.update_dl_button()
- 
+
     def add_to_library(self, t, commit=False):
         if not any(x["uri"] == t["uri"] for x in self.lib["tracks"]):
             self.lib["tracks"].append(dict(t))
         if commit:
             self.commit()
- 
+
     def add_tracks(self, new):
         for t in new:
             self.add_to_library(t)
         self.commit()
- 
+
     def toggle_fav(self, t):
         if not t:
             return
@@ -731,14 +732,14 @@ class App(Gtk.Application):
         fav = self.lib["favorites"]
         fav.remove(t["uri"]) if t["uri"] in fav else fav.append(t["uri"])
         self.commit()
- 
+
     def create_playlist(self, name):
         name = name.strip()
         if name and name not in self.lib["playlists"]:
             self.lib["playlists"][name] = []
             library.save(self.lib)
             self.set_view("pl:" + name)
- 
+
     def delete_playlist(self, name):
         if name == library.DOWNLOADS_PLAYLIST:
             return
@@ -746,18 +747,18 @@ class App(Gtk.Application):
         if self.view == "pl:" + name:
             self.view = "songs"
         self.commit(sidebar=True)
- 
+
     def add_to_playlist(self, name, t):
         self.add_to_library(t)
         if t["uri"] not in self.lib["playlists"][name]:
             self.lib["playlists"][name].append(t["uri"])
         self.commit()
- 
+
     def remove_from_playlist(self, name, t):
         if t["uri"] in self.lib["playlists"].get(name, []):
             self.lib["playlists"][name].remove(t["uri"])
         self.commit()
- 
+
     def remove_track(self, t):
         uri = t["uri"]
         cur = self.current()
@@ -777,7 +778,7 @@ class App(Gtk.Application):
             self.show_track()
         library.drop_cover(t.get("cover"), self.lib["tracks"] + self.queue + self.up_next)
         self.commit()
- 
+
     def add_files(self, playlist=None):
         """Añade MP3 del equipo a la biblioteca y, si se indica, también a esa lista."""
         d = Gtk.FileChooserNative.new("Añadir MP3", self.cur_win(), Gtk.FileChooserAction.OPEN, "Añadir", "Cancelar")
@@ -787,7 +788,7 @@ class App(Gtk.Application):
         f.add_mime_type("audio/mpeg")
         f.add_suffix("mp3")
         d.add_filter(f)
- 
+
         def done(dlg, resp):
             if resp == Gtk.ResponseType.ACCEPT:
                 fl = dlg.get_files()
@@ -797,7 +798,7 @@ class App(Gtk.Application):
         d.connect("response", done)
         self._dlg = d
         d.show()
- 
+
     def _files_read(self, tracks, playlist):
         for t in tracks:
             self.add_to_library(t)
@@ -806,7 +807,7 @@ class App(Gtk.Application):
         self.commit()
         if getattr(self, "_add_dlg", None) and self._add_dlg.get_visible():
             self._add_dlg.set_visible(False)
- 
+
     # ------------------------------------------------------------ añadir canciones a una lista
     def open_add_dialog(self):
         """Selector para meter canciones de la biblioteca directamente en la lista que estás viendo."""
@@ -841,24 +842,24 @@ class App(Gtk.Application):
         empty = label("Toda tu biblioteca ya está en esta lista" if self.lib["tracks"] else
                       "Tu biblioteca está vacía: añade MP3 desde el equipo", "sub")
         box.append(sc if avail else empty)
- 
+
         btn_ok = button("btn-primary", lambda: None, text="Añadir")
         btn_ok.set_sensitive(False)
- 
+
         def update(*_):
             n = sum(1 for cb, _t, _k in checks if cb.get_active())
             btn_ok.set_label(f"Añadir ({n})" if n else "Añadir")
             btn_ok.set_sensitive(n > 0)
- 
+
         def do_filter(row):
             q = flt.get_text().strip().lower()
             return not q or q in checks[row.get_index()][2]
- 
+
         for cb, _t, _k in checks:
             cb.connect("toggled", update)
         lst.set_filter_func(do_filter)
         flt.connect("search-changed", lambda _e: lst.invalidate_filter())
- 
+
         def confirm():
             picked = [t for cb, t, _k in checks if cb.get_active()]
             dlg.set_visible(False)
@@ -867,7 +868,7 @@ class App(Gtk.Application):
             if picked:
                 n = len(picked)
                 self.flash(f"1 canción añadida a «{name}»" if n == 1 else f"{n} canciones añadidas a «{name}»")
- 
+
         foot = Gtk.Box(spacing=8)
         foot.append(button("panel-btn", lambda: self.add_files(name), text="Desde archivos MP3…"))
         foot.append(Gtk.Box(hexpand=True))
@@ -876,7 +877,7 @@ class App(Gtk.Application):
         foot.append(btn_ok)
         box.append(foot)
         dlg.present()
- 
+
     # ------------------------------------------------------------ portadas
     def pick_image(self):
         if not self.current():
@@ -886,7 +887,7 @@ class App(Gtk.Application):
         f.set_name("Imágenes")
         f.add_pixbuf_formats()
         d.add_filter(f)
- 
+
         def done(dlg, resp):
             if resp == Gtk.ResponseType.ACCEPT:
                 with open(dlg.get_file().get_path(), "rb") as fh:
@@ -894,7 +895,7 @@ class App(Gtk.Application):
         d.connect("response", done)
         self._dlg = d
         d.show()
- 
+
     def apply_cover(self, data):
         t = self.current()
         path = library.save_cover(data) if t else None
@@ -907,18 +908,18 @@ class App(Gtk.Application):
             self.show_track()
             self.render_main()  # la miniatura de la fila cambia; la posición del scroll se conserva
             library.save(self.lib)
- 
+
     # ------------------------------------------------------------ Novedades (tendencias de Deezer + YouTube)
     def genre(self, gid):
         return next((g for g in self.news_genres if g["id"] == gid), None)
- 
+
     def load_genres(self):
         if self.news_genres or self._genres_busy:
             return
         self._genres_busy = True
         self.genres_status = "Cargando géneros…"
         self.refresh_status()
- 
+
         def work():
             try:
                 res = news.genres()
@@ -926,7 +927,7 @@ class App(Gtk.Application):
                 res = None
             GLib.idle_add(self._genres_done, res)
         threading.Thread(target=work, daemon=True).start()
- 
+
     def _genres_done(self, res):
         self._genres_busy = False
         self.genres_status = "" if res else "No se pudo conectar con Deezer. Comprueba tu conexión."
@@ -935,7 +936,7 @@ class App(Gtk.Application):
             self.render_main()
         elif self.view.startswith("news:"):
             self.render_main()  # ya se puede mostrar el nombre del género
- 
+
     def render_news_grid(self):
         self.clear(self.grid_box)
         favs = [g for g in self.news_genres if g["id"] in self.lib["news_genres"]]
@@ -950,7 +951,7 @@ class App(Gtk.Application):
             for g in items:
                 fb.append(self.genre_tile(g))
             self.grid_box.append(fb)
- 
+
     def genre_tile(self, g):
         ov = Gtk.Overlay()
         ov.set_size_request(180, 112)
@@ -981,13 +982,13 @@ class App(Gtk.Application):
         ov.add_controller(click)
         ov.set_cursor_from_name("pointer")
         return ov
- 
+
     def toggle_genre(self, gid):
         favs = self.lib["news_genres"]
         favs.remove(gid) if gid in favs else favs.append(gid)
         library.save(self.lib)
         self.render_main()
- 
+
     def load_chart(self, gid):
         """Hilo 1: tendencias de Deezer. Hilo 2: busca en YouTube las canciones que aún no tienen enlace."""
         if gid in self._news_busy:
@@ -996,7 +997,7 @@ class App(Gtk.Application):
         if gid not in self.news_tracks:
             self.news_status[gid] = "Cargando tendencias…"
             self.refresh_status()
- 
+
         def work():
             try:
                 tracks = news.chart(gid)
@@ -1004,7 +1005,7 @@ class App(Gtk.Application):
                 tracks = None
             GLib.idle_add(self._chart_done, gid, tracks)
         threading.Thread(target=work, daemon=True).start()
- 
+
     def _chart_done(self, gid, tracks):
         if tracks is None:
             self._news_busy.discard(gid)
@@ -1019,7 +1020,7 @@ class App(Gtk.Application):
             self.news_status[gid] = "Falta yt-dlp: ejecuta ./install.sh"
         elif pending:
             self.news_status[gid] = f"Buscando en YouTube… 0/{len(pending)}"
- 
+
             def work():
                 # una búsqueda cada vez, con prioridad mínima y esperando si la música está cargando
                 for i, t in enumerate(pending, 1):
@@ -1031,7 +1032,7 @@ class App(Gtk.Application):
             self.news_status[gid] = ""
         if self.view == "news:" + gid:
             self.render_main()
- 
+
     def _chart_progress(self, gid, done, total):
         finished = done == total
         if finished:
@@ -1047,7 +1048,7 @@ class App(Gtk.Application):
             self.render_main()
         else:
             self.refresh_status()
- 
+
     # ------------------------------------------------------------ YouTube
     def yt_search(self, q):
         q = q.strip()
@@ -1060,7 +1061,7 @@ class App(Gtk.Application):
             return
         self.yt_status = f"Buscando «{q}» en YouTube…"
         self.set_view("yt")
- 
+
         def work():
             try:
                 res = youtube.search(q)
@@ -1068,19 +1069,19 @@ class App(Gtk.Application):
                 res = None
             GLib.idle_add(self._yt_done, q, res)
         threading.Thread(target=work, daemon=True).start()
- 
+
     def goto_search(self):
         """Pasa a la lista YouTube (si no estás ya en ella) para ver ahí los resultados."""
         if self.view != "yt":
             self.set_view("yt")
- 
+
     def focus_search(self):
         if self.win and self.win.get_visible():
             if self.focus_mode:
                 self.exit_focus_mode()
             self.search.grab_focus()
             self.goto_search()
- 
+
     def _yt_done(self, q, res):
         if q != self.yt_query:
             return
@@ -1090,15 +1091,15 @@ class App(Gtk.Application):
             self.yt_results, self.yt_status = res, "" if res else "Sin resultados"
         self._rendered_view = None  # resultados nuevos: la lista empieza desde arriba
         self.render_main()
- 
+
     # ------------------------------------------------------------ reproducción
     def current(self):
         return self._cur
- 
+
     def position_us(self):
         ok, pos = self.gst.query_position(Gst.Format.TIME)
         return pos // 1000 if ok else 0
- 
+
     def play_list(self, tracks, i):
         self._orig_queue = list(tracks)
         # con «Aleatorio» activo, en una lista creada: la pulsada va primero y el resto se baraja
@@ -1110,7 +1111,7 @@ class App(Gtk.Application):
         else:
             self.queue = list(tracks)
         self.play_index(i)
- 
+
     def toggle_shuffle(self):
         """Interruptor «Aleatorio»: al activarlo baraja la lista y la reproduce; al desactivarlo vuelve al orden
         original sin cortar la canción que está sonando."""
@@ -1133,19 +1134,19 @@ class App(Gtk.Application):
         if self.focus_shuffle:
             (self.focus_shuffle.add_css_class if self.shuffle_on else self.focus_shuffle.remove_css_class)("on")
         self.render_main()
- 
+
     def play_all(self):
         tr = self.view_tracks()
         if tr:
             shuffle = self.shuffle_on and self.view.startswith("pl:")
             self.play_list(tr, random.randrange(len(tr)) if shuffle else 0)
- 
+
     def play_index(self, i):
         if not (0 <= i < len(self.queue)):
             return
         self.idx = i
         self._play(self.queue[i])
- 
+
     def _play(self, t):
         """Reproduce la pista t (de la lista o de la cola del usuario)."""
         self._cur, self.playing = t, True
@@ -1161,11 +1162,11 @@ class App(Gtk.Application):
             threading.Thread(target=self._resolve, args=(t, self._token), daemon=True).start()
         else:
             self._start(t["uri"])
- 
+
     def _start(self, uri):
         self.gst.set_property("uri", uri)
         self.gst.set_state(Gst.State.PLAYING)
- 
+
     def _resolve(self, t, token):
         """Hilo: descarga la canción ENTERA (con progreso) y solo entonces empieza a sonar, desde disco: sin cortes
         aunque la conexión falle después. Si la descarga falla, plan B: streaming directo como antes."""
@@ -1193,11 +1194,11 @@ class App(Gtk.Application):
             path = library.save_cover(data) if data else None
             if path:
                 GLib.idle_add(self._cover_ready, t, path)
- 
+
     def _load_progress(self, token, pct):
         if token == self._token:
             self.set_subtitle(f"Cargando canción… {pct:.0f} %")
- 
+
     def prefetch_next(self):
         """Mientras suena la actual, descarga ya la siguiente (cola o lista) para que el cambio sea instantáneo."""
         if self.up_next:
@@ -1210,7 +1211,7 @@ class App(Gtk.Application):
         if not youtube.is_yt(uri) or self._prefetch_uri == uri or audiocache.cached(uri):
             return
         self._prefetch_uri, token = uri, self._token
- 
+
         def work():
             try:
                 audiocache.fetch(uri, low_priority=True, cancel=lambda: token != self._token)
@@ -1220,7 +1221,7 @@ class App(Gtk.Application):
                 if self._prefetch_uri == uri:
                     self._prefetch_uri = None
         threading.Thread(target=work, daemon=True).start()
- 
+
     def _cover_ready(self, t, path):
         if path and not t.get("cover"):
             t["cover"] = path
@@ -1238,7 +1239,7 @@ class App(Gtk.Application):
                 self.set_pic(self.t_cover, path, 54)
                 self.update_bg()
                 self.update_focus_view()
- 
+
     def _resolved(self, t, token, url):
         if token != self._token:
             return
@@ -1250,7 +1251,7 @@ class App(Gtk.Application):
         self.show_track()
         if not url:
             self.set_subtitle("No se pudo cargar (actualiza yt-dlp: 'yt-dlp -U')")
- 
+
     def toggle(self):
         if not self.current():
             if self.up_next:
@@ -1261,12 +1262,12 @@ class App(Gtk.Application):
         self.playing = not self.playing
         self.gst.set_state(Gst.State.PLAYING if self.playing else Gst.State.PAUSED)
         self.show_state()
- 
+
     def stop(self):
         self.gst.set_state(Gst.State.NULL)
         self.playing = False
         self.show_state()
- 
+
     def go_next(self):
         if self.up_next:  # la cola del usuario tiene prioridad; después sigue la lista por donde iba
             self._play(self.up_next.pop(0))
@@ -1280,7 +1281,7 @@ class App(Gtk.Application):
             self.play_index(nxt % len(self.queue))
         elif self._cur:
             self._play(self._cur)
- 
+
     def go_prev(self):
         in_list = bool(self.queue) and 0 <= self.idx < len(self.queue)
         if self._cur and in_list and self._cur is not self.queue[self.idx]:
@@ -1289,23 +1290,23 @@ class App(Gtk.Application):
             self.play_index((self.idx - 1) % len(self.queue))
         elif self._cur:
             self._play(self._cur)
- 
+
     def on_seek(self, _scale, _scroll, value):
         self.gst.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, int(value * Gst.SECOND))
         return False
- 
+
     def seek_to_us(self, pos_us):
         self.gst.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, max(0, pos_us) * 1000)
- 
+
     def can_next(self):
         return bool(self.current())
- 
+
     def can_prev(self):
         return bool(self.current())
- 
+
     def seek_rel(self, offset_us):
         self.gst.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, max(0, self.position_us() + offset_us) * 1000)
- 
+
     # ------------------------------------------------------------ estado en pantalla
     def update_heart(self):
         t = self.current()
@@ -1313,7 +1314,7 @@ class App(Gtk.Application):
             self.t_heart.add_css_class("on")
         else:
             self.t_heart.remove_css_class("on")
- 
+
     def show_track(self):
         t = self.current()
         self.l_title.set_label(t["title"] if t else "MusicPlayer")
@@ -1335,7 +1336,7 @@ class App(Gtk.Application):
             self.refresh_playing()
         self.update_window_title()
         self.show_state()
- 
+
     def update_window_title(self):
         """Como Spotify de escritorio: el título de la ventana es «Canción — Artista» y se ve en el dock,
         en la vista de actividades y en Alt+Tab sin abrir la app."""
@@ -1343,12 +1344,12 @@ class App(Gtk.Application):
         text = (f"{t['title']} — {t['artist']}" if t.get("artist") else t["title"]) if t else "MusicPlayer"
         if self.win:
             self.win.set_title(text)
- 
+
     def set_subtitle(self, text):
         self.l_artist.set_label(text)
         if self.focus_artist:
             self.focus_artist.set_label(text)
- 
+
     def show_state(self):
         icon = "media-playback-pause-symbolic" if self.playing else "media-playback-start-symbolic"
         self.btn_play.set_icon_name(icon)
@@ -1356,14 +1357,14 @@ class App(Gtk.Application):
             self.focus_play.set_icon_name(icon)
         if self.mpris:
             self.mpris.notify()
- 
+
     def update_dl_button(self):
         t = self.current()
         state = self.dl_state(t) if t else None
         self.style_dl_button(self.t_dl, state)
         if state is None:
             self.t_dl.set_visible(False)
- 
+
     def tick(self):
         t = self.current()
         if t:
@@ -1394,7 +1395,7 @@ class App(Gtk.Application):
                     self.focus_pos.set_label(library.fmt(pos_s))
                     self.focus_remain.set_label("-" + library.fmt(max(0, t["duration"] - pos_s)))
         return True
- 
+
     # ------------------------------------------------------------ tema: paleta, fondo y transparencia
     def apply_css(self):
         css = build_css(self.theme)
@@ -1402,10 +1403,10 @@ class App(Gtk.Application):
             self.css.load_from_string(css)
         else:
             self.css.load_from_data(css.encode())
- 
+
     def bg_pictures(self):
         return [self.bg] if self.bg is not None else []
- 
+
     def apply_opacity(self):
         """La transparencia afecta a fondos y capas (el texto se mantiene legible)."""
         op = max(0.15, 1 - self.theme["transparency"] / 100)
@@ -1414,7 +1415,7 @@ class App(Gtk.Application):
             pic.set_opacity(base * op)
         if self.focus_bg:
             self.focus_bg.set_opacity(op)
- 
+
     def update_bg(self):
         """Fondo: la imagen elegida por el usuario o, si no hay, la portada de la canción desenfocada."""
         tex, cover_fit = None, False
@@ -1441,33 +1442,33 @@ class App(Gtk.Application):
                 pic.set_keep_aspect_ratio(cover_fit)
         self.apply_opacity()
         self.update_focus_bg()
- 
+
     def theme_changed(self):
         self.apply_css()
         self.apply_opacity()
         if self._save_id:
             GLib.source_remove(self._save_id)
         self._save_id = GLib.timeout_add(300, self._flush_theme)
- 
+
     def _flush_theme(self):
         self._save_id = 0
         settings.save(self.theme)
         return False
- 
+
     # ------------------------------------------------------------ panel «Personalizar estilo»
     def open_style(self):
         if not self.panel:
             self.build_style_panel()
         self.panel.set_transient_for(self.cur_win())
         self.panel.present()
- 
+
     def build_style_panel(self):
         p = Gtk.Window(title="Personalizar estilo", hide_on_close=True, resizable=False, default_width=380)
         p.add_css_class("style-panel")
         box = Gtk.Box(orientation=V, spacing=12, margin_top=18, margin_bottom=18, margin_start=22, margin_end=22)
         p.set_child(box)
         box.append(label("Personalizar estilo", "panel-h"))
- 
+
         box.append(label("PALETAS", "panel-sec"))
         sw = Gtk.Box(spacing=10)
         for i, pr in enumerate(settings.PRESETS):
@@ -1478,7 +1479,7 @@ class App(Gtk.Application):
             b.connect("clicked", lambda _b, pr=pr: self.apply_preset(pr))
             sw.append(b)
         box.append(sw)
- 
+
         box.append(label("COLORES", "panel-sec"))
         self.pickers = {}
         for key, text in COLOR_FIELDS:
@@ -1487,7 +1488,7 @@ class App(Gtk.Application):
             self.pickers[key] = self.color_button(key)
             row.append(self.pickers[key])
             box.append(row)
- 
+
         box.append(label("FONDO", "panel-sec"))
         row = Gtk.Box(spacing=8)
         row.append(button("panel-btn", self.pick_background, text="Elegir imagen…"))
@@ -1495,7 +1496,7 @@ class App(Gtk.Application):
         box.append(row)
         self.l_bgfile = label("", "panel-hint")
         box.append(self.l_bgfile)
- 
+
         box.append(label("TRANSPARENCIA", "panel-sec"))
         trow = Gtk.Box(spacing=10)
         self.tr_scale = Gtk.Scale.new_with_range(H, 0, 85, 1)
@@ -1511,14 +1512,14 @@ class App(Gtk.Application):
         hint.set_wrap(True)
         hint.set_ellipsize(Pango.EllipsizeMode.NONE)
         box.append(hint)
- 
+
         foot = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
         foot.append(button("panel-btn", self.reset_theme, text="Restablecer"))
         foot.append(button("panel-btn", lambda: p.set_visible(False), text="Cerrar"))
         box.append(foot)
         self.panel = p
         self.sync_panel()
- 
+
     def color_button(self, key):
         rgba = Gdk.RGBA()
         rgba.parse(self.theme[key])
@@ -1532,26 +1533,26 @@ class App(Gtk.Application):
             btn.set_use_alpha(False)
         btn.connect("notify::rgba", lambda b, _p, k=key: self.on_color(k, b.get_rgba()))
         return btn
- 
+
     def on_color(self, key, rgba):
         if self._syncing:
             return
         self.theme[key] = "#%02x%02x%02x" % tuple(round(c * 255) for c in (rgba.red, rgba.green, rgba.blue))
         self.theme_changed()
- 
+
     def apply_preset(self, pr):
         for k in settings.COLOR_KEYS:
             self.theme[k] = pr[k]
         self.sync_panel()
         self.theme_changed()
- 
+
     def on_transparency(self, scale):
         if self._syncing:
             return
         self.theme["transparency"] = int(scale.get_value())
         self.l_tr.set_label(f"{self.theme['transparency']} %")
         self.theme_changed()
- 
+
     def sync_panel(self):
         """Refleja el tema actual en los controles del panel sin disparar sus señales."""
         self._syncing = True
@@ -1564,14 +1565,14 @@ class App(Gtk.Application):
         img = self.theme.get("bg_image")
         self.l_bgfile.set_label("Imagen de fondo personalizada" if img else "Sin imagen: se usa la portada de la canción")
         self._syncing = False
- 
+
     def pick_background(self):
         d = Gtk.FileChooserNative.new("Elegir fondo", self.panel, Gtk.FileChooserAction.OPEN, "Elegir", "Cancelar")
         f = Gtk.FileFilter()
         f.set_name("Imágenes")
         f.add_pixbuf_formats()
         d.add_filter(f)
- 
+
         def done(dlg, resp):
             if resp != Gtk.ResponseType.ACCEPT:
                 return
@@ -1587,28 +1588,28 @@ class App(Gtk.Application):
         d.connect("response", done)
         self._dlg = d
         d.show()
- 
+
     def clear_background(self):
         library.drop_background(self.theme.get("bg_image"))
         self.theme["bg_image"] = None
         self.update_bg()
         self.sync_panel()
         self.theme_changed()
- 
+
     def reset_theme(self):
         library.drop_background(self.theme.get("bg_image"))
         self.theme = dict(settings.DEFAULT_THEME)
         self.update_bg()
         self.sync_panel()
         self.theme_changed()
- 
+
     # ------------------------------------------------------------ modo concentración
     def toggle_focus_mode(self):
         if self.focus_mode:
             self.exit_focus_mode()
         else:
             self.enter_focus_mode()
- 
+
     def enter_focus_mode(self):
         if not self.focus_content:
             self.build_focus_view()
@@ -1621,7 +1622,7 @@ class App(Gtk.Application):
         self.update_focus_view()
         self.win.fullscreen()
         self.win.present()
- 
+
     def exit_focus_mode(self):
         if not self.focus_mode:
             return
@@ -1632,13 +1633,13 @@ class App(Gtk.Application):
         if self.panel and self.panel.get_visible():
             self.panel.set_transient_for(self.win)
         self.win.present()
- 
+
     def on_key_pressed(self, _controller, keyval, _keycode, _state):
         if self.focus_mode and keyval == Gdk.KEY_Escape:
             self.exit_focus_mode()
             return True
         return False
- 
+
     def build_focus_view(self):
         ov = Gtk.Overlay()
         ov.add_css_class("focus-screen")
@@ -1651,7 +1652,7 @@ class App(Gtk.Application):
             self.focus_bg.set_keep_aspect_ratio(True)
         self.focus_bg.add_css_class("focus-bg")
         ov.set_child(self.focus_bg)
- 
+
         shade = Gtk.Box(orientation=V, hexpand=True, vexpand=True)
         shade.add_css_class("focus-shade")
         ov.add_overlay(shade)
@@ -1672,7 +1673,7 @@ class App(Gtk.Application):
         self.focus_cover.add_css_class("f-cover")
         self.focus_cover.set_overflow(Gtk.Overflow.HIDDEN)
         center.append(self.focus_cover)
- 
+
         player = Gtk.Box(orientation=V, spacing=2, margin_top=8, halign=CENTER)
         player.add_css_class("f-mini")
         self.focus_title = Gtk.Label(label="MusicPlayer", xalign=0.5, ellipsize=Pango.EllipsizeMode.END,
@@ -1720,7 +1721,7 @@ class App(Gtk.Application):
         center.append(player)
         self.focus_content = ov
         self.update_focus_view()
- 
+
     def update_focus_bg(self):
         if not self.focus_bg:
             return
@@ -1734,7 +1735,7 @@ class App(Gtk.Application):
                 self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(blurred))
             except Exception:
                 pass
- 
+
     def update_focus_view(self):
         if not self.focus_content:
             return
@@ -1742,6 +1743,7 @@ class App(Gtk.Application):
         self.focus_title.set_label(t["title"] if t else "MusicPlayer")
         self.focus_artist.set_label(t["artist"] if t else "Elige una canción")
         self.set_focus_cover(t.get("cover") if t else None)
+        self.set_edge_colors(t.get("cover") if t else None)
         self.update_focus_bg()
         if t:
             self.focus_scale.set_range(0, max(1, t["duration"]))
@@ -1751,7 +1753,27 @@ class App(Gtk.Application):
         self.focus_pos.set_label("0:00")
         self.focus_remain.set_label("-" + library.fmt(t["duration"]) if t else "-0:00")
         self.focus_shuffle.add_css_class("on") if self.shuffle_on else self.focus_shuffle.remove_css_class("on")
- 
+
+    def set_edge_colors(self, path):
+        """Bordes y brillo del reloj con los colores de la portada (sin portada, los del tema)."""
+        css = ""
+        if path and os.path.exists(path):
+            try:
+                c1, c2 = library.edge_colors(GdkPixbuf.Pixbuf.new_from_file(path))
+                css = (f".focus-shade {{ box-shadow: inset 0 0 52px 7px rgba({c1},0.65), "
+                       f"inset 0 0 130px rgba({c2},0.40); }} "
+                       f".f-clock {{ text-shadow: 0 0 30px rgba({c1},0.45); }}")
+            except Exception:
+                pass
+        if self._edge_css is None:
+            self._edge_css = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(
+                self.win.get_display(), self._edge_css, 801)  # por encima del tema (800)
+        if hasattr(self._edge_css, "load_from_string"):
+            self._edge_css.load_from_string(css)
+        else:
+            self._edge_css.load_from_data(css.encode())
+
     def set_focus_cover(self, path):
         """Portada cuadrada y al tamaño exacto, para que no descuadre la pantalla."""
         self.focus_cover.set_paintable(None)
@@ -1762,7 +1784,7 @@ class App(Gtk.Application):
                 self.focus_cover.set_paintable(Gdk.Texture.new_for_pixbuf(pb))
             except Exception:
                 pass
- 
+
     def populate_focus_queue(self):
         box = self.focus_queue_popover.get_child()
         child = box.get_first_child()
@@ -1780,7 +1802,7 @@ class App(Gtk.Application):
         for track in upcoming[:8]:
             box.append(Gtk.Label(label=track["title"], xalign=0, ellipsize=Pango.EllipsizeMode.END,
                                  max_width_chars=32))
- 
+
     # ------------------------------------------------------------ descargas (convertidor.py)
     def dl_state(self, t):
         """None si no es de YouTube; si lo es: 'todo', 'busy' o 'done' (ya hay un MP3 local)."""
@@ -1792,14 +1814,14 @@ class App(Gtk.Application):
         if f and Gio.File.new_for_uri(f).query_exists(None):
             return "done"
         return "todo"
- 
+
     def set_dl_status(self, text):
         self.dl_status = text
         self.refresh_status()
- 
+
     def download_view(self):
         self.download_tracks(self.view_tracks())
- 
+
     def download_tracks(self, tracks):
         if not downloader.available():
             self.set_dl_status("Falta el convertidor (flask / yt-dlp): ejecuta ./install.sh")
@@ -1812,7 +1834,7 @@ class App(Gtk.Application):
         self.render_main()
         self.update_dl_button()
         threading.Thread(target=self._dl_run, args=(todo,), daemon=True).start()
- 
+
     def _dl_run(self, todo):
         """Hilo: una descarga detrás de otra (extraer enlace -> convertidor.py -> MP3 etiquetado)."""
         ok, fail, last_err = 0, 0, ""
@@ -1827,7 +1849,7 @@ class App(Gtk.Application):
                 last_err = err or last_err
                 GLib.idle_add(self._dl_done, t, track)
         GLib.idle_add(self._dl_finish, ok, fail, last_err)
- 
+
     def _dl_done(self, t, track):
         self.dl_pending.discard(t["uri"])
         if track:
@@ -1838,16 +1860,16 @@ class App(Gtk.Application):
                 pl.append(track["uri"])
         self.commit()
 # LAS CANCIONES SE DESCARGAN EN LA CARPETA MUSIC ORIGINAL DE LINUX, AHI CREA UNA SUBCARPETA CON TODO
- 
+
     def _dl_finish(self, ok, fail, err):
         msg = f"{ok} descargada{'s' if ok != 1 else ''} en «{library.DOWNLOADS_PLAYLIST}»" if ok else "No se descargó nada"
         if fail:
             msg += f" · {fail} con error: {err[:140]}"
         self.set_dl_status(msg)
         GLib.timeout_add_seconds(12, self._dl_clear, msg)
- 
+
     def _dl_clear(self, msg):
         if self.dl_status == msg and not self.dl_pending:
             self.set_dl_status("")
         return False
- 
+    
