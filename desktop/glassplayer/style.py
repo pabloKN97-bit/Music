@@ -127,6 +127,9 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 }
 .f-controls button.cbtn:hover, .f-controls button.f-play:hover { background: rgba($text_rgb,0.12); }
 .f-controls button.f-play { min-width: 44px; min-height: 44px; }
+.f-controls menubutton > button { background: transparent; background-image: none; color: $text;
+  border: none; box-shadow: none; border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; }
+.f-controls menubutton > button:hover, .f-controls menubutton > button:checked { background: rgba($text_rgb,0.12); }
 .f-controls button image { -gtk-icon-size: 22px; }
 .f-controls button.f-play image { -gtk-icon-size: 30px; }
 

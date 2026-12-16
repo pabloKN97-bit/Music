@@ -1,4 +1,5 @@
 """Biblioteca: etiquetas MP3, portadas, listas de canciones y favoritos en ~/.local/share/glassplayer."""
+import colorsys
 import json
 import os
 import time
@@ -107,12 +108,34 @@ def square(pb):
 
 def backdrop(pb):
     """Fondo del modo concentración: desenfoque suave que conserva los colores de la portada."""
-    img = square(pb).scale_simple(12, 12, GdkPixbuf.InterpType.HYPER)
-    img.saturate_and_pixelate(img, 1.5, False)
+    img = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.HYPER)
+    img.saturate_and_pixelate(img, 1.25, False)
     # duplicar paso a paso evita los cuadros que deja un único reescalado grande
-    for size in (24, 48, 96, 192, 384, 768):
+    for size in (64, 128, 256, 512, 1024):
         img = img.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
     return img
+
+
+def edge_colors(pb):
+    """Dos colores vivos y distintos de la portada, como tuplas «r,g,b», para los bordes."""
+    small = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR)
+    data, step, row = small.get_pixels(), small.get_n_channels(), small.get_rowstride()
+    hues = {}  # tono -> [peso, r, g, b]
+    for y in range(32):
+        for x in range(32):
+            i = y * row + x * step
+            r, g, b = data[i:i + 3]
+            h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+            w = s * s * v * v  # los grises y los negros casi no cuentan
+            acc = hues.setdefault(int(h * 12) % 12, [0, 0, 0, 0])
+            for k, val in enumerate((1, r, g, b)):
+                acc[k] += w * val
+    ranked = sorted((k for k in hues if hues[k][0] > 0), key=lambda k: -hues[k][0])
+    if not ranked:
+        return ("150,150,160", "90,90,100")  # portada en blanco y negro
+    first = ranked[0]
+    second = next((k for k in ranked[1:] if min((k - first) % 12, (first - k) % 12) > 1), first)
+    return tuple(",".join(str(round(c / hues[k][0])) for c in hues[k][1:]) for k in (first, second))
 
 
 def read_track(path):
