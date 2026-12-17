@@ -21,7 +21,7 @@ class LyricsView:
             self.labels[i].add_css_class(f"ly{i}")
             self.box.append(self.labels[i])
         overlay.add_overlay(self.box)
-        self.button = Gtk.Button(label="Aa", halign=Gtk.Align.END, valign=Gtk.Align.END,
+        self.button = Gtk.Button(label="Lyrics", halign=Gtk.Align.END, valign=Gtk.Align.END,
                                  margin_end=34, margin_bottom=34, tooltip_text="Letra")
         self.button.add_css_class("ly-btn")
         self.button.set_sensitive(False)
