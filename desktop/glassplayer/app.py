@@ -15,6 +15,7 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 
+from . import lyrics_view
 from . import audiocache, downloader, library, news, settings, youtube
 from .mpris import Mpris
 from .style import build_css
@@ -1719,6 +1720,7 @@ class App(Gtk.Application):
         controls.append(self.focus_queue_button)
         player.append(controls)
         center.append(player)
+        self.focus_lyrics = lyrics_view.LyricsView(self, ov, center, (self.focus_cover, player))
         self.focus_content = ov
         self.update_focus_view()
 
@@ -1740,6 +1742,7 @@ class App(Gtk.Application):
         if not self.focus_content:
             return
         t = self.current()
+        self.focus_lyrics.set_track(t)
         self.focus_title.set_label(t["title"] if t else "MusicPlayer")
         self.focus_artist.set_label(t["artist"] if t else "Elige una canción")
         self.set_focus_cover(t.get("cover") if t else None)

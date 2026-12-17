@@ -108,7 +108,7 @@ def square(pb):
 
 def backdrop(pb):
     """Fondo del modo concentración: desenfoque suave que conserva los colores de la portada."""
-    img = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.HYPER)
+    img = square(pb).scale_simple(70, 70, GdkPixbuf.InterpType.HYPER)
     img.saturate_and_pixelate(img, 1.25, False)
     # duplicar paso a paso evita los cuadros que deja un único reescalado grande
     for size in (64, 128, 256, 512, 1024):
@@ -118,7 +118,7 @@ def backdrop(pb):
 
 def edge_colors(pb):
     """Dos colores vivos y distintos de la portada, como tuplas «r,g,b», para los bordes."""
-    small = square(pb).scale_simple(64, 84, GdkPixbuf.InterpType.BILINEAR)
+    small = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR)
     data, step, row = small.get_pixels(), small.get_n_channels(), small.get_rowstride()
     hues = {}  # tono -> [peso, r, g, b]
     for y in range(32):

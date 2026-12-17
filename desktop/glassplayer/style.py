@@ -106,6 +106,13 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 .focus-shade { background-image: linear-gradient(180deg, rgba(0,0,0,0.12), rgba(0,0,0,0.20) 55%, rgba(0,0,0,0.60));
   box-shadow: inset 0 0 52px 7px rgba($accent_rgb,0.55), inset 0 0 120px rgba($accent_rgb,0.25); }
 .focus-content { min-width: 380px; }
+.ly { color: rgba($text_rgb,0.95); font-weight: 800; text-shadow: 0 2px 18px rgba(0,0,0,0.55); }
+.ly0 { font-size: 120px; }
+.ly1 { font-size: 64px; opacity: 0.75; }
+.ly2 { font-size: 42px; opacity: 0.45; }
+.ly3 { font-size: 30px; opacity: 0.22; }
+.ly-btn { min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px; color: $text;
+  background: rgba(0,0,0,0.35); background-image: none; border: none; }
 .f-date, .f-clock { font-family: 'New York', 'Playfair Display', 'Noto Serif', 'DejaVu Serif', serif;
   font-style: italic; }
 .f-date { color: rgba($text_rgb,0.75); font-size: 19px; font-weight: 500; }
