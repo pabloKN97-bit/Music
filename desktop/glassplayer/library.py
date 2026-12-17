@@ -108,7 +108,7 @@ def square(pb):
 
 def backdrop(pb):
     """Fondo del modo concentración: desenfoque suave que conserva los colores de la portada."""
-    img = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.HYPER)
+    img = square(pb).scale_simple(70, 70, GdkPixbuf.InterpType.HYPER)
     img.saturate_and_pixelate(img, 1.25, False)
     # duplicar paso a paso evita los cuadros que deja un único reescalado grande
     for size in (64, 128, 256, 512, 1024):
