@@ -111,6 +111,22 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 .ly1 { font-size: 64px; opacity: 0.75; }
 .ly2 { font-size: 42px; opacity: 0.45; }
 .ly3 { font-size: 30px; opacity: 0.22; }
+@keyframes ly-a0 { from { transform: translateY(36px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
+.ly.a0 { animation: ly-a0 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-b0 { from { transform: translateY(36px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
+.ly.b0 { animation: ly-b0 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-a1 { from { transform: translateY(48px) scale(1.6); opacity: 1; } to { transform: none; opacity: 0.75; } }
+.ly.a1 { animation: ly-a1 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-b1 { from { transform: translateY(48px) scale(1.6); opacity: 1; } to { transform: none; opacity: 0.75; } }
+.ly.b1 { animation: ly-b1 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-a2 { from { transform: translateY(30px) scale(1.4); opacity: 0.75; } to { transform: none; opacity: 0.45; } }
+.ly.a2 { animation: ly-a2 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-b2 { from { transform: translateY(30px) scale(1.4); opacity: 0.75; } to { transform: none; opacity: 0.45; } }
+.ly.b2 { animation: ly-b2 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-a3 { from { transform: translateY(20px) scale(1.3); opacity: 0.45; } to { transform: none; opacity: 0.22; } }
+.ly.a3 { animation: ly-a3 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ly-b3 { from { transform: translateY(20px) scale(1.3); opacity: 0.45; } to { transform: none; opacity: 0.22; } }
+.ly.b3 { animation: ly-b3 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .ly-btn { min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px; color: $text;
   background: rgba(0,0,0,0.35); background-image: none; border: none; }
 .f-date, .f-clock { font-family: 'New York', 'Playfair Display', 'Noto Serif', 'DejaVu Serif', serif;
