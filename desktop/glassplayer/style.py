@@ -7,6 +7,7 @@ Con el tema por defecto el resultado es el mismo estilo de siempre."""
 from string import Template
 
 from .settings import PRESETS, rgb_of
+from .typography import lyrics_css
 
 TEMPLATE = Template("""
 window.glass {
@@ -168,6 +169,13 @@ button.panel-btn {
 button.panel-btn:hover { background: rgba(255,255,255,0.16); }
 button.swatch { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 2px solid rgba(255,255,255,0.35); box-shadow: none; }
 button.swatch:hover { border-color: #ffffff; }
+window.style-panel dropdown > button {
+  background: rgba(255,255,255,0.08); background-image: none; color: #f6f8fb; border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px; box-shadow: none; min-height: 34px;
+}
+window.style-panel dropdown > button:hover { background: rgba(255,255,255,0.16); }
+window.style-panel dropdown popover listview { background: transparent; color: #f6f8fb; }
+window.style-panel dropdown popover row:hover, window.style-panel dropdown popover row:selected { background: rgba(255,255,255,0.12); }
 
 /* novedades: cajas de género */
 .genre-box { border-radius: 14px; min-width: 180px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 20px -8px rgba(0,0,0,0.5); }
@@ -207,4 +215,4 @@ def build_css(theme):
         a_shell=f"{0.10 * op:.3f}", a_bar=f"{0.06 * op:.3f}", a_transport=f"{0.15 * op:.3f}",
         g_tint=f"{0.22 * t:.3f}",  # tinte oscuro que mantiene legible el texto al ver otras ventanas detrás (0 con 0 %)
         g_edge=f"{0.30 * t:.3f}",  # filo claro del cristal (0 con 0 %)
-    ) + swatch_css()
+    ) + swatch_css() + lyrics_css(theme.get("lyrics_font", ""))

@@ -5,6 +5,8 @@ import re
 
 from gi.repository import GLib
 
+from .typography import BY_NAME
+
 DATA = os.path.join(GLib.get_user_data_dir(), "glassplayer")
 FILE = os.path.join(DATA, "settings.json")
 
@@ -15,6 +17,7 @@ DEFAULT_THEME = {
     "bg_bottom": "#0e0e10",   # degradado de fondo, parte inferior
     "text": "#f6f8fb",        # color del texto
     "transparency": 0,        # 0 = opaco … 85 = casi transparente (se ve lo que hay detrás de la ventana)
+    "lyrics_font": "",        # tipografía de la letra ("" = la original)
     "bg_image": None,         # ruta de la imagen de fondo elegida (copia propia en backgrounds/)
 }
 
@@ -59,6 +62,9 @@ def load():
         theme["transparency"] = max(0, min(85, int(raw.get("transparency", 0))))
     except (TypeError, ValueError):
         pass
+    font = raw.get("lyrics_font")
+    if isinstance(font, str) and font in BY_NAME:
+        theme["lyrics_font"] = font
     img = raw.get("bg_image")
     if isinstance(img, str) and os.path.isfile(img):
         theme["bg_image"] = img
@@ -69,3 +75,4 @@ def save(theme):
     os.makedirs(DATA, exist_ok=True)
     with open(FILE, "w", encoding="utf-8") as f:
         json.dump(theme, f, ensure_ascii=False, indent=1)
+        

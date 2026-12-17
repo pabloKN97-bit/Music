@@ -16,6 +16,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 
 from . import lyrics_view
+from . import typography
 from . import audiocache, downloader, library, news, settings, youtube
 from .mpris import Mpris
 from .style import build_css
@@ -97,6 +98,7 @@ class App(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         Gtk.Window.set_default_icon_name("com.pablo.glassplayer")
+        typography.register()  # antes de crear ningún texto
         self.css = Gtk.CssProvider()
         self.apply_css()
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css, 800)
@@ -1490,6 +1492,15 @@ class App(Gtk.Application):
             row.append(self.pickers[key])
             box.append(row)
 
+        box.append(label("TIPOGRAFÍA DE LA LETRA", "panel-sec"))
+        self.font_names = [""] + [f[0] for f in typography.FONTS]  # "" = la original
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", lambda _f, item: item.set_child(Gtk.Label(xalign=0)))
+        factory.connect("bind", self.bind_font_item)
+        self.font_drop = Gtk.DropDown(model=Gtk.StringList.new(self.font_names), factory=factory)
+        self.font_drop.connect("notify::selected", self.on_lyrics_font)
+        box.append(self.font_drop)
+
         box.append(label("FONDO", "panel-sec"))
         row = Gtk.Box(spacing=8)
         row.append(button("panel-btn", self.pick_background, text="Elegir imagen…"))
@@ -1547,6 +1558,19 @@ class App(Gtk.Application):
         self.sync_panel()
         self.theme_changed()
 
+    def bind_font_item(self, _factory, item):
+        """Cada opción de la lista se escribe con su propia tipografía."""
+        name = item.get_item().get_string()
+        text = GLib.markup_escape_text(name or "Predeterminada")
+        face = f' face="{name}"' if name else ""
+        item.get_child().set_markup(f'<span{face} size="x-large">{text}</span>')
+
+    def on_lyrics_font(self, drop, _param):
+        if self._syncing:
+            return
+        self.theme["lyrics_font"] = self.font_names[drop.get_selected()]
+        self.theme_changed()
+
     def on_transparency(self, scale):
         if self._syncing:
             return
@@ -1563,6 +1587,7 @@ class App(Gtk.Application):
             btn.set_rgba(rgba)
         self.tr_scale.set_value(self.theme["transparency"])
         self.l_tr.set_label(f"{self.theme['transparency']} %")
+        self.font_drop.set_selected(self.font_names.index(self.theme["lyrics_font"]))
         img = self.theme.get("bg_image")
         self.l_bgfile.set_label("Imagen de fondo personalizada" if img else "Sin imagen: se usa la portada de la canción")
         self._syncing = False
