@@ -1,5 +1,5 @@
-"""Burbuja de masa variable: una mancha que cruza la pantalla y deja ver la portada nítida
-sobre el fondo desenfocado. Es una capa del fondo: la sombra y la letra van por encima.
+"""Burbuja de masa variable: una mancha que deambula por la pantalla (sin salir nunca) y deja ver
+la portada nítida e iluminada sobre el fondo desenfocado, con un halo que va de borroso a nítido. Es una capa del fondo: la sombra y la letra van por encima.
 
 La mancha son varios lóbulos que se fusionan y se separan (el material pasa de uno a otro y
 la masa total cambia). Se dibuja con la GPU: degradados radiales sumados + umbral sobre el
@@ -42,53 +42,41 @@ def gradient_stops():
     return _stops
 
 
-class Pass:
-    """Un recorrido: entra por un lado, cruza con una masa que cambia y sale por otro."""
+class Drift:
+    """Movimiento de la burbuja: deambula suavemente SIN salir nunca de la pantalla, con la masa
+    cambiando (respira y reparte material entre lóbulos que se funden y se separan)."""
 
-    def __init__(self, w, h, now):
-        short = min(w, h)
-        self.r0 = short * random.uniform(0.15, 0.28)
-        self.t0, self.dur = now, random.uniform(17, 28)
-        self.phase = random.uniform(0, 6.28)
-        self.sway = short * random.uniform(0.05, 0.14)
-        self.freq = random.uniform(0.35, 0.6)
-        ext = self.r0 * 3.4
-        lat = lambda span: span * random.uniform(0.2, 0.8)
-        side = random.random()
-        if side < 0.7:  # horizontal (mejor en pantallas anchas)
-            l2r = random.random() < 0.5
-            xa, xb = (-ext, w + ext) if l2r else (w + ext, -ext)
-            self.a, self.b = (xa, lat(h)), (xb, lat(h))
-        else:
-            t2b = random.random() < 0.5
-            ya, yb = (-ext, h + ext) if t2b else (h + ext, -ext)
-            self.a, self.b = (lat(w), ya), (lat(w), yb)
+    def __init__(self):
+        u = random.uniform
+        self.ph = [u(0, 6.28) for _ in range(8)]
+        self.wx = (u(0.10, 0.14), u(0.19, 0.25))
+        self.wy = (u(0.09, 0.13), u(0.17, 0.23))
         self.sats = [dict(
-            ratio=random.uniform(0.3, 0.58), dist=random.uniform(1.0, 1.5),
-            ang=random.uniform(0, 6.28), spin=random.choice((-1, 1)) * random.uniform(0.15, 0.4),
-            osc=random.uniform(0.4, 0.85), ph=random.uniform(0, 6.28), br=random.uniform(0.5, 1.0),
+            ratio=u(0.3, 0.58), dist=u(1.0, 1.5), ang=u(0, 6.28),
+            spin=random.choice((-1, 1)) * u(0.15, 0.4), osc=u(0.4, 0.85), ph=u(0, 6.28), br=u(0.5, 1.0),
         ) for _ in range(3)]
 
-    def done(self, now):
-        return now - self.t0 >= self.dur
-
-    def circles(self, now):
-        """[(x, y, radio visible)] de cada lóbulo en este instante."""
-        t = now - self.t0
-        s = t / self.dur
-        dx, dy = self.b[0] - self.a[0], self.b[1] - self.a[1]
-        norm = math.hypot(dx, dy) or 1
-        sway = self.sway * math.sin(6.28 * 1.1 * s + self.phase)
-        cx = self.a[0] + dx * s - dy / norm * sway
-        cy = self.a[1] + dy * s + dx / norm * sway
-        main = self.r0 * (1 + 0.3 * math.sin(self.freq * t + self.phase))  # la masa respira
+    def circles(self, w, h, t):
+        """[(x, y, radio visible)] de cada lóbulo; todos quedan dentro de la ventana."""
+        r0 = min(w, h) * 0.17
+        mass = 1 + 0.28 * math.sin(0.23 * t + self.ph[0]) + 0.12 * math.sin(0.61 * t + self.ph[1])
+        main = r0 * mass                         # masa: de ~0,6 a ~1,4 veces la base
+        m = r0 * 1.4                             # margen: el cuerpo principal nunca lo cruza
+        ux = 0.62 * math.sin(self.wx[0] * t + self.ph[2]) + 0.38 * math.sin(self.wx[1] * t + self.ph[3])
+        uy = 0.62 * math.sin(self.wy[0] * t + self.ph[4]) + 0.38 * math.sin(self.wy[1] * t + self.ph[5])
+        cx = w / 2 + max(0, w / 2 - m) * ux
+        cy = h / 2 + max(0, h / 2 - m) * uy
         out = [(cx, cy, main)]
         for q in self.sats:
             r = main * q["ratio"] * (1 + 0.3 * math.sin(q["br"] * t + q["ph"]))
             d = main * q["dist"] * (1 + 0.45 * math.sin(q["osc"] * t + q["ph"]))  # se acerca y se separa
             a = q["ang"] + q["spin"] * t
             out.append((cx + d * math.cos(a), cy + d * math.sin(a), r))
-        return out
+        fit = []
+        for x, y, r in out:                      # los lóbulos que se alejan resbalan por el borde
+            e = r * 1.2
+            fit.append((min(max(x, e), max(e, w - e)), min(max(y, e), max(e, h - e)), r))
+        return fit
 
 
 class BubbleBackground(Gtk.Widget):
@@ -98,10 +86,27 @@ class BubbleBackground(Gtk.Widget):
         super().__init__(hexpand=True, vexpand=True)
         self.set_can_target(False)
         self.tex, self.active, self.tick_id, self.now = None, False, 0, 0.0
-        self.pass_, self.next_at = None, 0.0
-        self.matrix, self.offset = Graphene.Matrix(), Graphene.Vec4()
-        self.matrix.init_from_float([0.0] * 15 + [GAIN])   # solo escala el alfa
-        self.offset.init(1.0, 1.0, 1.0, 0.5 - GAIN * THRESHOLD)
+        self.drift, self.t_on = None, None
+        # máscara del núcleo: umbral (borde nítido) · del halo: rampa muy suave (borroso -> nítido)
+        self.core_mask = self.alpha_matrix(GAIN, 0.5 - GAIN * THRESHOLD)
+        self.halo_mask = self.alpha_matrix(0.85, -0.102)
+        # brillo: el núcleo se ilumina más que el halo
+        self.core_light = self.light_matrix(1.3, 0.0)
+        self.halo_light = self.light_matrix(1.1, 0.0)
+
+    @staticmethod
+    def alpha_matrix(gain, bias):
+        m, o = Graphene.Matrix(), Graphene.Vec4()
+        m.init_from_float([0.0] * 15 + [gain])   # solo escala el alfa
+        o.init(1.0, 1.0, 1.0, bias)
+        return m, o
+
+    @staticmethod
+    def light_matrix(gain, bias):
+        m, o = Graphene.Matrix(), Graphene.Vec4()
+        m.init_from_float([gain, 0, 0, 0, 0, gain, 0, 0, 0, 0, gain, 0, 0, 0, 0, 1.0])
+        o.init(bias, bias, bias, 0.0)
+        return m, o
 
     def set_cover(self, texture):
         """Portada a calidad completa (misma que el fondo desenfocado, sin desenfoque)."""
@@ -113,7 +118,7 @@ class BubbleBackground(Gtk.Widget):
             return
         self.active = on
         if on:
-            self.pass_, self.next_at = None, 0.0
+            self.drift, self.t_on = Drift(), None
             if not self.tick_id:
                 self.tick_id = self.add_tick_callback(self.on_tick)
         elif self.tick_id:
@@ -126,45 +131,16 @@ class BubbleBackground(Gtk.Widget):
             self.tick_id = 0
             return GLib.SOURCE_REMOVE
         self.now = clock.get_frame_time() / 1e6
-        w, h = self.get_width(), self.get_height()
-        if w > 0 and h > 0:
-            if self.pass_ and self.pass_.done(self.now):
-                self.pass_, self.next_at = None, self.now + random.uniform(1.5, 4)
-            if self.pass_ is None and self.now >= self.next_at:
-                self.pass_ = Pass(w, h, self.now)
+        if self.t_on is None:
+            self.t_on = self.now
         self.queue_draw()
         return GLib.SOURCE_CONTINUE
 
-    def do_snapshot(self, snap):
-        w, h = self.get_width(), self.get_height()
-        if not (self.active and self.tex and self.pass_ and w > 0 and h > 0):
-            return
-        circles = [c for c in self.pass_.circles(self.now)
-                   if c[0] + c[2] > 0 and c[0] - c[2] < w and c[1] + c[2] > 0 and c[1] - c[2] < h]
-        if not circles:
-            return
-        pad = 1.45  # al fundirse, la mancha sobresale del radio de cada lóbulo
-        x0 = max(0, min(c[0] - c[2] * pad for c in circles))
-        y0 = max(0, min(c[1] - c[2] * pad for c in circles))
-        x1 = min(w, max(c[0] + c[2] * pad for c in circles))
-        y1 = min(h, max(c[1] + c[2] * pad for c in circles))
-        box = rect(x0, y0, x1 - x0, y1 - y0)
-        tw, th = self.tex.get_width(), self.tex.get_height()
-        k = max(w / tw, h / th)  # misma colocación que el fondo desenfocado (cubrir y centrar)
-        cover = rect((w - tw * k) / 2, (h - th * k) / 2, tw * k, th * k)
-
-        if not HAS_MASK:  # GTK < 4.10: un círculo con el lóbulo principal
-            cx, cy, r = circles[0]
-            rr = Gsk.RoundedRect()
-            rr.init_from_rect(rect(cx - r, cy - r, 2 * r, 2 * r), r)
-            snap.push_rounded_clip(rr)
-            snap.append_texture(self.tex, cover)
-            snap.pop()
-            return
-
+    def layer(self, snap, circles, mask, light, box, cover):
+        """Una capa: la portada nítida e iluminada, vista a través de la mancha."""
         stops = gradient_stops()
         snap.push_mask(Gsk.MaskMode.ALPHA)
-        snap.push_color_matrix(self.matrix, self.offset)
+        snap.push_color_matrix(*mask)
         for cx, cy, r in circles:
             rho = r * FALLOFF
             center = Graphene.Point()
@@ -174,7 +150,40 @@ class BubbleBackground(Gtk.Widget):
         snap.pop()   # fin del umbral
         snap.pop()   # fin de la máscara; lo siguiente es lo que se ve a través de ella
         snap.push_clip(box)
+        snap.push_color_matrix(*light)
         snap.append_texture(self.tex, cover)
         snap.pop()
         snap.pop()
+        snap.pop()
 
+    def do_snapshot(self, snap):
+        w, h = self.get_width(), self.get_height()
+        if not (self.active and self.tex and self.drift and self.t_on is not None and w > 0 and h > 0):
+            return
+        t = self.now - self.t_on
+        circles = self.drift.circles(w, h, t)
+        pad = 2.0  # el halo y la fusión sobresalen del radio de cada lóbulo
+        x0 = max(0, min(c[0] - c[2] * pad for c in circles))
+        y0 = max(0, min(c[1] - c[2] * pad for c in circles))
+        x1 = min(w, max(c[0] + c[2] * pad for c in circles))
+        y1 = min(h, max(c[1] + c[2] * pad for c in circles))
+        box = rect(x0, y0, x1 - x0, y1 - y0)
+        tw, th = self.tex.get_width(), self.tex.get_height()
+        k = max(w / tw, h / th)  # misma colocación que el fondo desenfocado (cubrir y centrar)
+        cover = rect((w - tw * k) / 2, (h - th * k) / 2, tw * k, th * k)
+
+        snap.push_opacity(min(1.0, t / 1.5))  # aparece con suavidad al activar la letra
+        if HAS_MASK:
+            self.layer(snap, circles, self.halo_mask, self.halo_light, box, cover)
+            self.layer(snap, circles, self.core_mask, self.core_light, box, cover)
+        else:  # GTK < 4.10: un círculo con el lóbulo principal
+            cx, cy, r = circles[0]
+            rr = Gsk.RoundedRect()
+            rr.init_from_rect(rect(cx - r, cy - r, 2 * r, 2 * r), r)
+            snap.push_rounded_clip(rr)
+            snap.push_color_matrix(*self.core_light)
+            snap.append_texture(self.tex, cover)
+            snap.pop()
+            snap.pop()
+        snap.pop()
+        

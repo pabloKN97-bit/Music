@@ -55,6 +55,8 @@ class LyricsView:
     def apply(self):
         on = self.enabled and bool(self.words)
         self.box.set_visible(on)
+        if self.app.focus_bubble:  # la burbuja solo sale con la letra en pantalla
+            self.app.focus_bubble.set_active(on)
         for w in self.hide:
             w.set_visible(not on)
         self.center.set_valign(Gtk.Align.START if on else Gtk.Align.CENTER)
