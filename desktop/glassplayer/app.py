@@ -17,6 +17,10 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 
 from . import lyrics_view
 from . import typography
+try:
+    from . import bubble
+except (ImportError, ValueError):  # sin Gsk/Graphene: la app funciona igual, sin la burbuja
+    bubble = None
 from . import audiocache, downloader, library, news, settings, youtube
 from .mpris import Mpris
 from .style import build_css
@@ -78,6 +82,7 @@ class App(Gtk.Application):
         self.theme = settings.load()
         self.css = self.panel = self._tray = None
         self.headerbar = self.desktop_content = self.focus_content = None
+        self.focus_bubble = None
         self.focus_bg = self.focus_cover = self.focus_title = self.focus_artist = None
         self.focus_play = self.focus_scale = self.focus_date = self.focus_clock = self.focus_shuffle = None
         self.focus_pos = self.focus_remain = self.focus_queue_button = self.focus_queue_popover = None
@@ -1418,6 +1423,8 @@ class App(Gtk.Application):
             pic.set_opacity(base * op)
         if self.focus_bg:
             self.focus_bg.set_opacity(op)
+        if self.focus_bubble:
+            self.focus_bubble.set_opacity(op)
 
     def update_bg(self):
         """Fondo: la imagen elegida por el usuario o, si no hay, la portada de la canción desenfocada."""
@@ -1678,6 +1685,9 @@ class App(Gtk.Application):
             self.focus_bg.set_keep_aspect_ratio(True)
         self.focus_bg.add_css_class("focus-bg")
         ov.set_child(self.focus_bg)
+        if bubble:
+            self.focus_bubble = bubble.BubbleBackground()  # sobre el fondo, bajo la sombra y la letra
+            ov.add_overlay(self.focus_bubble)
 
         shade = Gtk.Box(orientation=V, hexpand=True, vexpand=True)
         shade.add_css_class("focus-shade")
@@ -1756,10 +1766,18 @@ class App(Gtk.Application):
         t = self.current()
         path = t.get("cover") if t else None
         self.focus_bg.set_paintable(None)
+        if self.focus_bubble:
+            self.focus_bubble.set_opacity(max(0.15, 1 - self.theme["transparency"] / 100))
+            self.focus_bubble.set_cover(None)
         if path and os.path.exists(path):
             try:
-                blurred = library.backdrop(GdkPixbuf.Pixbuf.new_from_file(path))
-                self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(blurred))
+                pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(library.backdrop(pb)))
+                sharp = library.square(pb)  # mismo recorte que el fondo, pero sin desenfocar
+                if sharp.get_width() > 1400:
+                    sharp = sharp.scale_simple(1400, 1400, GdkPixbuf.InterpType.BILINEAR)
+                if self.focus_bubble:
+                    self.focus_bubble.set_cover(Gdk.Texture.new_for_pixbuf(sharp))
             except Exception:
                 pass
 
