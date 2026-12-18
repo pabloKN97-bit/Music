@@ -34,20 +34,24 @@ def parse(lrc):
 
 def words(lines):
     """Reparte cada línea en palabras [(inicio, palabra, nº de línea)].
-    LRCLIB da el tiempo por línea: el de cada palabra se estima según su longitud."""
+    LRCLIB da el tiempo por línea: el de cada palabra se estima según su longitud,
+    asegurando un espaciado mínimo suave para evitar ráfagas bruscas."""
     out = []
+    min_step = 0.14  # separación mínima entre palabras para una transición fluida
     for n, (start, text) in enumerate(lines):
         parts = text.split()
         if not parts:
-            out.append((start, "", n))  # pausa: se limpia la pantalla
+            out.append((start, "", n))  # pausa: se desvanece suavemente
             continue
-        end = lines[n + 1][0] if n + 1 < len(lines) else start + 4
-        span = min(end - start, 0.55 * len(parts) + 0.6) * 0.92
+        end = lines[n + 1][0] if n + 1 < len(lines) else start + 4.0
+        available = max(0.3, (end - start) * 0.92)
+        span = min(available, max(min_step * len(parts), 0.55 * len(parts) + 0.6))
         total = sum(len(w) + 2 for w in parts)
         t = start
         for w in parts:
             out.append((t, w, n))
-            t += span * (len(w) + 2) / total
+            step = span * (len(w) + 2) / total
+            t += max(min_step, step) if available >= min_step * len(parts) else step
     return out
 
 

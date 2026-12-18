@@ -107,27 +107,19 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 .focus-shade { background-image: linear-gradient(180deg, rgba(0,0,0,0.12), rgba(0,0,0,0.20) 55%, rgba(0,0,0,0.60));
   box-shadow: inset 0 0 52px 7px rgba($accent_rgb,0.55), inset 0 0 120px rgba($accent_rgb,0.25); }
 .focus-content { min-width: 380px; }
-.ly { color: rgba($text_rgb,0.95); font-weight: 800; text-shadow: 0 2px 18px rgba(0,0,0,0.55); }
-.ly0 { font-size: 120px; }
-.ly1 { font-size: 64px; opacity: 0.75; }
-.ly2 { font-size: 42px; opacity: 0.45; }
-.ly3 { font-size: 30px; opacity: 0.22; }
-@keyframes ly-a0 { from { transform: translateY(36px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
-.ly.a0 { animation: ly-a0 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-b0 { from { transform: translateY(36px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
-.ly.b0 { animation: ly-b0 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-a1 { from { transform: translateY(48px) scale(1.6); opacity: 1; } to { transform: none; opacity: 0.75; } }
-.ly.a1 { animation: ly-a1 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-b1 { from { transform: translateY(48px) scale(1.6); opacity: 1; } to { transform: none; opacity: 0.75; } }
-.ly.b1 { animation: ly-b1 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-a2 { from { transform: translateY(30px) scale(1.4); opacity: 0.75; } to { transform: none; opacity: 0.45; } }
-.ly.a2 { animation: ly-a2 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-b2 { from { transform: translateY(30px) scale(1.4); opacity: 0.75; } to { transform: none; opacity: 0.45; } }
-.ly.b2 { animation: ly-b2 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-a3 { from { transform: translateY(20px) scale(1.3); opacity: 0.45; } to { transform: none; opacity: 0.22; } }
-.ly.a3 { animation: ly-a3 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes ly-b3 { from { transform: translateY(20px) scale(1.3); opacity: 0.45; } to { transform: none; opacity: 0.22; } }
-.ly.b3 { animation: ly-b3 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Letra fluida controlada por frame clock en lyrics_view.py (sin keyframes que corten la inercia) */
+.ly {
+  color: rgba($text_rgb,0.96);
+  font-weight: 800;
+  text-shadow: 0 2px 22px rgba(0,0,0,0.55), 0 0 18px rgba(255,255,255,0.18);
+  transition: font-size 220ms cubic-bezier(0.2, 0.8, 0.2, 1), text-shadow 220ms ease;
+}
+.ly0 { font-size: 120px; text-shadow: 0 2px 28px rgba(0,0,0,0.60), 0 0 24px rgba(255,255,255,0.26); }
+.ly1 { font-size: 64px; }
+.ly2 { font-size: 42px; }
+.ly3 { font-size: 30px; }
+
 .ly-btn { min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px; color: $text;
   background: rgba(0,0,0,0.35); background-image: none; border: none; }
 .f-date, .f-clock { font-family: 'New York', 'Playfair Display', 'Noto Serif', 'DejaVu Serif', serif;
@@ -201,7 +193,7 @@ def swatch_css():
     """Un círculo por paleta: mitad color de fondo, mitad color de acento."""
     return "".join(
         f"button.swatch.sw{i} {{ background-image: linear-gradient(135deg, {p['bg_top']} 0%, {p['bg_top']} 50%, "
-        f"{p['accent']} 50%, {p['accent']} 100%); }}\n" for i, p in enumerate(PRESETS))
+        f"{p['accent']} 50%, {p['accent']} 100%); }} " for i, p in enumerate(PRESETS))
 
 
 def build_css(theme):
