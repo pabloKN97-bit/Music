@@ -198,3 +198,18 @@ def drop_cover(path, tracks):
             os.remove(path)
         except OSError:
             pass
+
+def apply_blur(pb, amount, max_size=1024):
+    """amount: 0 (nítido) … 100 (muy desenfocado)."""
+    if amount <= 0:
+        return pb
+    # A más amount, más pequeña la reducción intermedia (más borroso)
+    side = max(10, round(220 - amount * 2.0))
+    img = pb.scale_simple(side, side, GdkPixbuf.InterpType.HYPER)
+    size = min(max_size, max(pb.get_width(), pb.get_height()))
+    # Duplicado progresivo para evitar cuadros duros
+    step = side
+    while step * 2 < size:
+        step *= 2
+        img = img.scale_simple(step, step, GdkPixbuf.InterpType.BILINEAR)
+    return img.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)

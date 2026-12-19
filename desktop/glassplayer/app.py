@@ -1427,12 +1427,16 @@ class App(Gtk.Application):
             self.focus_bubble.set_opacity(op)
 
     def update_bg(self):
-        """Fondo: la imagen elegida por el usuario o, si no hay, la portada de la canción desenfocada."""
+        """Fondo: la imagen elegida por el usuario (con desenfoque ajustable) o la portada desenfocada."""
         tex, cover_fit = None, False
+        blur_val = int(self.theme.get("bg_blur", 40))
         custom = self.theme.get("bg_image")
         if custom and os.path.exists(custom):
             try:
-                tex = Gdk.Texture.new_for_pixbuf(GdkPixbuf.Pixbuf.new_from_file(custom))
+                pb = GdkPixbuf.Pixbuf.new_from_file(custom)
+                if blur_val > 0 and hasattr(library, "apply_blur"):
+                    pb = library.apply_blur(pb, blur_val)
+                tex = Gdk.Texture.new_for_pixbuf(pb)
                 cover_fit = True
             except Exception:
                 tex = None
@@ -1441,7 +1445,9 @@ class App(Gtk.Application):
             path = t.get("cover") if t else None
             if path and os.path.exists(path):
                 try:
-                    tex = Gdk.Texture.new_for_pixbuf(library.blur(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 400, 400, True)))
+                    tex = Gdk.Texture.new_for_pixbuf(
+                        library.blur(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 400, 400, True))
+                    )
                 except Exception:
                     pass
         for pic in self.bg_pictures():
@@ -1532,6 +1538,18 @@ class App(Gtk.Application):
         hint.set_ellipsize(Pango.EllipsizeMode.NONE)
         box.append(hint)
 
+        box.append(label("DESENFOQUE DEL FONDO", "panel-sec"))
+        brow = Gtk.Box(spacing=10)
+        self.blur_scale = Gtk.Scale.new_with_range(H, 0, 100, 1)
+        self.blur_scale.set_draw_value(False)
+        self.blur_scale.set_hexpand(True)
+        self.blur_scale.set_value(self.theme.get("bg_blur", 40))
+        self.blur_scale.connect("value-changed", self.on_bg_blur)
+        self.l_blur = label("", "sub", width_chars=5)
+        brow.append(self.blur_scale)
+        brow.append(self.l_blur)
+        box.append(brow)
+
         foot = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
         foot.append(button("panel-btn", self.reset_theme, text="Restablecer"))
         foot.append(button("panel-btn", lambda: p.set_visible(False), text="Cerrar"))
@@ -1585,6 +1603,14 @@ class App(Gtk.Application):
         self.l_tr.set_label(f"{self.theme['transparency']} %")
         self.theme_changed()
 
+    def on_bg_blur(self, scale):
+        if self._syncing:
+            return
+        self.theme["bg_blur"] = int(scale.get_value())
+        self.l_blur.set_label(f"{self.theme['bg_blur']} %")
+        self.update_bg()
+        self.theme_changed()
+
     def sync_panel(self):
         """Refleja el tema actual en los controles del panel sin disparar sus señales."""
         self._syncing = True
@@ -1594,6 +1620,8 @@ class App(Gtk.Application):
             btn.set_rgba(rgba)
         self.tr_scale.set_value(self.theme["transparency"])
         self.l_tr.set_label(f"{self.theme['transparency']} %")
+        self.blur_scale.set_value(self.theme.get("bg_blur", 40))
+        self.l_blur.set_label(f"{self.theme.get('bg_blur', 40)} %")
         self.font_drop.set_selected(self.font_names.index(self.theme["lyrics_font"]))
         img = self.theme.get("bg_image")
         self.l_bgfile.set_label("Imagen de fondo personalizada" if img else "Sin imagen: se usa la portada de la canción")
