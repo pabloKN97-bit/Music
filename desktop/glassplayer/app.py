@@ -1678,6 +1678,8 @@ class App(Gtk.Application):
             self.panel.set_visible(False)
         self.focus_mode = True
         self._focus_second = None
+        if self.focus_bubble:
+            self.focus_bubble.set_active(True)
         self.win.set_titlebar(None)
         self.win.set_child(self.focus_content)
         self.update_focus_view()
@@ -1688,6 +1690,8 @@ class App(Gtk.Application):
         if not self.focus_mode:
             return
         self.focus_mode = False
+        if self.focus_bubble:
+            self.focus_bubble.set_active(False)
         self.win.unfullscreen()
         self.win.set_child(self.desktop_content)
         self.win.set_titlebar(self.headerbar)
@@ -1795,6 +1799,7 @@ class App(Gtk.Application):
         path = t.get("cover") if t else None
         self.focus_bg.set_paintable(None)
         if self.focus_bubble:
+            self.focus_bubble.set_active(self.focus_mode)
             self.focus_bubble.set_opacity(max(0.15, 1 - self.theme["transparency"] / 100))
             self.focus_bubble.set_cover(None)
         if path and os.path.exists(path):
@@ -1946,4 +1951,3 @@ class App(Gtk.Application):
         if self.dl_status == msg and not self.dl_pending:
             self.set_dl_status("")
         return False
-    
