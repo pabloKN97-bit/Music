@@ -118,7 +118,7 @@ def backdrop(pb):
 
 def edge_colors(pb):
     """Dos colores vivos y distintos de la portada, como tuplas «r,g,b», para los bordes."""
-    small = square(pb).scale_simple(64, 84, GdkPixbuf.InterpType.BILINEAR)
+    small = square(pb).scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR)
     data, step, row = small.get_pixels(), small.get_n_channels(), small.get_rowstride()
     hues = {}  # tono -> [peso, r, g, b]
     for y in range(32):
@@ -198,3 +198,18 @@ def drop_cover(path, tracks):
             os.remove(path)
         except OSError:
             pass
+
+def apply_blur(pb, amount, max_size=1024):
+    """amount: 0 (nítido) … 100 (muy desenfocado)."""
+    if amount <= 0:
+        return pb
+    # A más amount, más pequeña la reducción intermedia (más borroso)
+    side = max(10, round(220 - amount * 2.0))
+    img = pb.scale_simple(side, side, GdkPixbuf.InterpType.HYPER)
+    size = min(max_size, max(pb.get_width(), pb.get_height()))
+    # Duplicado progresivo para evitar cuadros duros
+    step = side
+    while step * 2 < size:
+        step *= 2
+        img = img.scale_simple(step, step, GdkPixbuf.InterpType.BILINEAR)
+    return img.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)

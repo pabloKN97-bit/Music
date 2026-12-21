@@ -92,6 +92,7 @@ def copy_runtime():
         shutil.copy2(ff, APP / "ffmpeg.exe")
         print("ffmpeg.exe copiado")
     else:
+        print("AVISO: ffmpeg.exe no encontrado; instala mingw-w64-ucrt-x86_64-ffmpeg")
     yt = ROOT / "yt-dlp.exe"
     if yt.exists():
         shutil.copy2(yt, APP / "yt-dlp.exe")
@@ -120,6 +121,7 @@ def build():
     sh(py, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
 
        "--name", "GlassPlayer", "--paths", ROOT,
+       "--add-data", f"{ROOT / 'glassplayer' / 'fonts'}{os.pathsep}glassplayer/fonts",
        "--distpath", DIST, "--workpath", WORK / "work", "--specpath", WORK,
 
        runner)
@@ -130,4 +132,4 @@ def build():
 
 if __name__ == "__main__":
     build()
-
+    

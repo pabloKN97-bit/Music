@@ -15,6 +15,12 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk, Pango
 
+from . import lyrics_view
+from . import typography
+try:
+    from . import bubble
+except (ImportError, ValueError):  # sin Gsk/Graphene: la app funciona igual, sin la burbuja
+    bubble = None
 from . import audiocache, downloader, library, news, settings, youtube
 from .mpris import Mpris
 from .style import build_css
@@ -76,6 +82,7 @@ class App(Gtk.Application):
         self.theme = settings.load()
         self.css = self.panel = self._tray = None
         self.headerbar = self.desktop_content = self.focus_content = None
+        self.focus_bubble = None
         self.focus_bg = self.focus_cover = self.focus_title = self.focus_artist = None
         self.focus_play = self.focus_scale = self.focus_date = self.focus_clock = self.focus_shuffle = None
         self.focus_pos = self.focus_remain = self.focus_queue_button = self.focus_queue_popover = None
@@ -96,6 +103,7 @@ class App(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         Gtk.Window.set_default_icon_name("com.pablo.glassplayer")
+        typography.register()  # antes de crear ningún texto
         self.css = Gtk.CssProvider()
         self.apply_css()
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css, 800)
@@ -1415,14 +1423,20 @@ class App(Gtk.Application):
             pic.set_opacity(base * op)
         if self.focus_bg:
             self.focus_bg.set_opacity(op)
+        if self.focus_bubble:
+            self.focus_bubble.set_opacity(op)
 
     def update_bg(self):
-        """Fondo: la imagen elegida por el usuario o, si no hay, la portada de la canción desenfocada."""
+        """Fondo: la imagen elegida por el usuario (con desenfoque ajustable) o la portada desenfocada."""
         tex, cover_fit = None, False
+        blur_val = int(self.theme.get("bg_blur", 40))
         custom = self.theme.get("bg_image")
         if custom and os.path.exists(custom):
             try:
-                tex = Gdk.Texture.new_for_pixbuf(GdkPixbuf.Pixbuf.new_from_file(custom))
+                pb = GdkPixbuf.Pixbuf.new_from_file(custom)
+                if blur_val > 0 and hasattr(library, "apply_blur"):
+                    pb = library.apply_blur(pb, blur_val)
+                tex = Gdk.Texture.new_for_pixbuf(pb)
                 cover_fit = True
             except Exception:
                 tex = None
@@ -1431,7 +1445,9 @@ class App(Gtk.Application):
             path = t.get("cover") if t else None
             if path and os.path.exists(path):
                 try:
-                    tex = Gdk.Texture.new_for_pixbuf(library.blur(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 400, 400, True)))
+                    tex = Gdk.Texture.new_for_pixbuf(
+                        library.blur(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 400, 400, True))
+                    )
                 except Exception:
                     pass
         for pic in self.bg_pictures():
@@ -1489,6 +1505,15 @@ class App(Gtk.Application):
             row.append(self.pickers[key])
             box.append(row)
 
+        box.append(label("TIPOGRAFÍA DE LA LETRA", "panel-sec"))
+        self.font_names = [""] + [f[0] for f in typography.FONTS]  # "" = la original
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", lambda _f, item: item.set_child(Gtk.Label(xalign=0)))
+        factory.connect("bind", self.bind_font_item)
+        self.font_drop = Gtk.DropDown(model=Gtk.StringList.new(self.font_names), factory=factory)
+        self.font_drop.connect("notify::selected", self.on_lyrics_font)
+        box.append(self.font_drop)
+
         box.append(label("FONDO", "panel-sec"))
         row = Gtk.Box(spacing=8)
         row.append(button("panel-btn", self.pick_background, text="Elegir imagen…"))
@@ -1512,6 +1537,18 @@ class App(Gtk.Application):
         hint.set_wrap(True)
         hint.set_ellipsize(Pango.EllipsizeMode.NONE)
         box.append(hint)
+
+        box.append(label("DESENFOQUE DEL FONDO", "panel-sec"))
+        brow = Gtk.Box(spacing=10)
+        self.blur_scale = Gtk.Scale.new_with_range(H, 0, 100, 1)
+        self.blur_scale.set_draw_value(False)
+        self.blur_scale.set_hexpand(True)
+        self.blur_scale.set_value(self.theme.get("bg_blur", 40))
+        self.blur_scale.connect("value-changed", self.on_bg_blur)
+        self.l_blur = label("", "sub", width_chars=5)
+        brow.append(self.blur_scale)
+        brow.append(self.l_blur)
+        box.append(brow)
 
         foot = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
         foot.append(button("panel-btn", self.reset_theme, text="Restablecer"))
@@ -1546,11 +1583,32 @@ class App(Gtk.Application):
         self.sync_panel()
         self.theme_changed()
 
+    def bind_font_item(self, _factory, item):
+        """Cada opción de la lista se escribe con su propia tipografía."""
+        name = item.get_item().get_string()
+        text = GLib.markup_escape_text(name or "Predeterminada")
+        face = f' face="{name}"' if name else ""
+        item.get_child().set_markup(f'<span{face} size="x-large">{text}</span>')
+
+    def on_lyrics_font(self, drop, _param):
+        if self._syncing:
+            return
+        self.theme["lyrics_font"] = self.font_names[drop.get_selected()]
+        self.theme_changed()
+
     def on_transparency(self, scale):
         if self._syncing:
             return
         self.theme["transparency"] = int(scale.get_value())
         self.l_tr.set_label(f"{self.theme['transparency']} %")
+        self.theme_changed()
+
+    def on_bg_blur(self, scale):
+        if self._syncing:
+            return
+        self.theme["bg_blur"] = int(scale.get_value())
+        self.l_blur.set_label(f"{self.theme['bg_blur']} %")
+        self.update_bg()
         self.theme_changed()
 
     def sync_panel(self):
@@ -1562,6 +1620,9 @@ class App(Gtk.Application):
             btn.set_rgba(rgba)
         self.tr_scale.set_value(self.theme["transparency"])
         self.l_tr.set_label(f"{self.theme['transparency']} %")
+        self.blur_scale.set_value(self.theme.get("bg_blur", 40))
+        self.l_blur.set_label(f"{self.theme.get('bg_blur', 40)} %")
+        self.font_drop.set_selected(self.font_names.index(self.theme["lyrics_font"]))
         img = self.theme.get("bg_image")
         self.l_bgfile.set_label("Imagen de fondo personalizada" if img else "Sin imagen: se usa la portada de la canción")
         self._syncing = False
@@ -1652,6 +1713,9 @@ class App(Gtk.Application):
             self.focus_bg.set_keep_aspect_ratio(True)
         self.focus_bg.add_css_class("focus-bg")
         ov.set_child(self.focus_bg)
+        if bubble:
+            self.focus_bubble = bubble.BubbleBackground()  # sobre el fondo, bajo la sombra y la letra
+            ov.add_overlay(self.focus_bubble)
 
         shade = Gtk.Box(orientation=V, hexpand=True, vexpand=True)
         shade.add_css_class("focus-shade")
@@ -1719,6 +1783,7 @@ class App(Gtk.Application):
         controls.append(self.focus_queue_button)
         player.append(controls)
         center.append(player)
+        self.focus_lyrics = lyrics_view.LyricsView(self, ov, center, (self.focus_cover, player))
         self.focus_content = ov
         self.update_focus_view()
 
@@ -1729,10 +1794,18 @@ class App(Gtk.Application):
         t = self.current()
         path = t.get("cover") if t else None
         self.focus_bg.set_paintable(None)
+        if self.focus_bubble:
+            self.focus_bubble.set_opacity(max(0.15, 1 - self.theme["transparency"] / 100))
+            self.focus_bubble.set_cover(None)
         if path and os.path.exists(path):
             try:
-                blurred = library.backdrop(GdkPixbuf.Pixbuf.new_from_file(path))
-                self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(blurred))
+                pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                self.focus_bg.set_paintable(Gdk.Texture.new_for_pixbuf(library.backdrop(pb)))
+                sharp = library.square(pb)  # mismo recorte que el fondo, pero sin desenfocar
+                if sharp.get_width() > 1400:
+                    sharp = sharp.scale_simple(1400, 1400, GdkPixbuf.InterpType.BILINEAR)
+                if self.focus_bubble:
+                    self.focus_bubble.set_cover(Gdk.Texture.new_for_pixbuf(sharp))
             except Exception:
                 pass
 
@@ -1740,6 +1813,7 @@ class App(Gtk.Application):
         if not self.focus_content:
             return
         t = self.current()
+        self.focus_lyrics.set_track(t)
         self.focus_title.set_label(t["title"] if t else "MusicPlayer")
         self.focus_artist.set_label(t["artist"] if t else "Elige una canción")
         self.set_focus_cover(t.get("cover") if t else None)

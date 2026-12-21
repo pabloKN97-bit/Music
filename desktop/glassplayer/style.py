@@ -7,6 +7,7 @@ Con el tema por defecto el resultado es el mismo estilo de siempre."""
 from string import Template
 
 from .settings import PRESETS, rgb_of
+from .typography import lyrics_css
 
 TEMPLATE = Template("""
 window.glass {
@@ -106,6 +107,21 @@ button.menu-item:hover { background: rgba(255,255,255,0.08); }
 .focus-shade { background-image: linear-gradient(180deg, rgba(0,0,0,0.12), rgba(0,0,0,0.20) 55%, rgba(0,0,0,0.60));
   box-shadow: inset 0 0 52px 7px rgba($accent_rgb,0.55), inset 0 0 120px rgba($accent_rgb,0.25); }
 .focus-content { min-width: 380px; }
+
+/* Letra fluida controlada por frame clock en lyrics_view.py (sin keyframes que corten la inercia) */
+.ly {
+  color: rgba($text_rgb,0.96);
+  font-weight: 800;
+  text-shadow: 0 2px 22px rgba(0,0,0,0.55), 0 0 18px rgba(255,255,255,0.18);
+  transition: font-size 220ms cubic-bezier(0.2, 0.8, 0.2, 1), text-shadow 220ms ease;
+}
+.ly0 { font-size: 120px; text-shadow: 0 2px 28px rgba(0,0,0,0.60), 0 0 24px rgba(255,255,255,0.26); }
+.ly1 { font-size: 64px; }
+.ly2 { font-size: 42px; }
+.ly3 { font-size: 30px; }
+
+.ly-btn { min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px; color: $text;
+  background: rgba(0,0,0,0.35); background-image: none; border: none; }
 .f-date, .f-clock { font-family: 'New York', 'Playfair Display', 'Noto Serif', 'DejaVu Serif', serif;
   font-style: italic; }
 .f-date { color: rgba($text_rgb,0.75); font-size: 19px; font-weight: 500; }
@@ -145,6 +161,13 @@ button.panel-btn {
 button.panel-btn:hover { background: rgba(255,255,255,0.16); }
 button.swatch { min-width: 30px; min-height: 30px; padding: 0; border-radius: 999px; border: 2px solid rgba(255,255,255,0.35); box-shadow: none; }
 button.swatch:hover { border-color: #ffffff; }
+window.style-panel dropdown > button {
+  background: rgba(255,255,255,0.08); background-image: none; color: #f6f8fb; border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px; box-shadow: none; min-height: 34px;
+}
+window.style-panel dropdown > button:hover { background: rgba(255,255,255,0.16); }
+window.style-panel dropdown popover listview { background: transparent; color: #f6f8fb; }
+window.style-panel dropdown popover row:hover, window.style-panel dropdown popover row:selected { background: rgba(255,255,255,0.12); }
 
 /* novedades: cajas de género */
 .genre-box { border-radius: 14px; min-width: 180px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 20px -8px rgba(0,0,0,0.5); }
@@ -170,7 +193,7 @@ def swatch_css():
     """Un círculo por paleta: mitad color de fondo, mitad color de acento."""
     return "".join(
         f"button.swatch.sw{i} {{ background-image: linear-gradient(135deg, {p['bg_top']} 0%, {p['bg_top']} 50%, "
-        f"{p['accent']} 50%, {p['accent']} 100%); }}\n" for i, p in enumerate(PRESETS))
+        f"{p['accent']} 50%, {p['accent']} 100%); }} " for i, p in enumerate(PRESETS))
 
 
 def build_css(theme):
@@ -184,4 +207,4 @@ def build_css(theme):
         a_shell=f"{0.10 * op:.3f}", a_bar=f"{0.06 * op:.3f}", a_transport=f"{0.15 * op:.3f}",
         g_tint=f"{0.22 * t:.3f}",  # tinte oscuro que mantiene legible el texto al ver otras ventanas detrás (0 con 0 %)
         g_edge=f"{0.30 * t:.3f}",  # filo claro del cristal (0 con 0 %)
-    ) + swatch_css()
+    ) + swatch_css() + lyrics_css(theme.get("lyrics_font", ""))
